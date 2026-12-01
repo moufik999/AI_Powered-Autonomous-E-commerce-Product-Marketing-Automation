@@ -3,13 +3,33 @@
  * Displays exclusively the active login session information without any personal or developer details.
  */
 
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
+const getInitials = (name, email) => {
+  const source = (name || email || 'M').trim();
+  const parts = source.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return source.slice(0, 2).toUpperCase();
+};
+
 export default function MyProfileView({ userEmail, role = 'Merchant', onSignOut }) {
   const navigate = useNavigate();
-  const { logout, user } = useAuth();
+  const { logout, user, refreshProfile } = useAuth();
+  const [avatarLoadError, setAvatarLoadError] = useState(false);
+
+  useEffect(() => {
+    if (refreshProfile) {
+      refreshProfile();
+    }
+  }, []);
+
+  useEffect(() => {
+    setAvatarLoadError(false);
+  }, [user?.avatar]);
 
   const handleSignOut = () => {
     if (onSignOut) {
@@ -20,7 +40,13 @@ export default function MyProfileView({ userEmail, role = 'Merchant', onSignOut 
     }
   };
 
-  const resolvedEmail = userEmail || user?.email || localStorage.getItem('userEmail') || 'moufik241-35-391@diu.edu.bd';
+  const resolvedEmail = user?.email || userEmail || localStorage.getItem('userEmail') || '';
+  const resolvedRole = user?.role || role || localStorage.getItem('userRole') || 'Merchant';
+  const resolvedName = user?.name || (resolvedEmail ? resolvedEmail.split('@')[0] : 'Merchant User');
+  const isFacebookConnected = user?.authProvider === 'facebook' || Boolean(user?.facebookId);
+  const showAvatarImage = Boolean(user?.avatar) && !avatarLoadError;
+  const initials = getInitials(user?.name, resolvedEmail);
+
   return (
     <div className="max-w-2xl mx-auto space-y-6">
       {/* Header */}
@@ -42,20 +68,40 @@ export default function MyProfileView({ userEmail, role = 'Merchant', onSignOut 
       <div className="p-6 sm:p-8 rounded-3xl bg-white shadow-sm border border-gray-200 dark:bg-white/5 dark:backdrop-blur-md dark:border-white/10 dark:shadow-2xl space-y-6">
         {/* User Avatar & Identity */}
         <div className="flex items-center gap-4 pb-6 border-b border-gray-200 dark:border-white/10">
-          <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-cyan-500 via-blue-600 to-indigo-600 flex items-center justify-center text-white text-2xl font-bold shadow-xl">
-            ⚡
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white">
-                {resolvedEmail}
+          {showAvatarImage ? (
+            <img
+              src={user.avatar}
+              alt={resolvedName}
+              onError={() => setAvatarLoadError(true)}
+              className="w-16 h-16 rounded-2xl object-cover border border-gray-200 dark:border-white/20 shadow-xl shrink-0"
+            />
+          ) : (
+            <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-cyan-500 via-blue-600 to-indigo-600 flex items-center justify-center text-white text-xl font-bold shadow-xl shrink-0">
+              {initials}
+            </div>
+          )}
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white truncate">
+                {resolvedName}
               </h3>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                 Active
               </span>
+              {isFacebookConnected && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#1877F2]/15 text-[#1877F2] dark:text-[#60A5FA] border border-[#1877F2]/30">
+                  <svg className="w-3 h-3 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
+                  </svg>
+                  Connected via Facebook
+                </span>
+              )}
             </div>
+            <p className="text-xs text-gray-600 dark:text-gray-300 mt-0.5 truncate">
+              {resolvedEmail}
+            </p>
             <p className="text-xs text-gray-700 dark:text-gray-300 mt-0.5">
-              Role: <span className="text-cyan-600 dark:text-cyan-400 font-semibold">{role}</span> • Session: Valid
+              Role: <span className="text-cyan-600 dark:text-cyan-400 font-semibold">{resolvedRole}</span> • Session: Valid
             </p>
           </div>
         </div>
@@ -64,10 +110,19 @@ export default function MyProfileView({ userEmail, role = 'Merchant', onSignOut 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
           <div className="p-4 rounded-2xl bg-gray-50 border border-gray-200 hover:bg-gray-100 hover:shadow-sm dark:bg-white/5 dark:backdrop-blur-md dark:border-white/10 space-y-1 transition-all duration-300 dark:hover:bg-white/10 dark:hover:shadow-[0_0_15px_rgba(255,255,255,0.05)]">
             <span className="text-[10px] font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wider block">
+              Full Name
+            </span>
+            <span className="font-semibold text-gray-900 dark:text-white break-words">
+              {resolvedName}
+            </span>
+          </div>
+
+          <div className="p-4 rounded-2xl bg-gray-50 border border-gray-200 hover:bg-gray-100 hover:shadow-sm dark:bg-white/5 dark:backdrop-blur-md dark:border-white/10 space-y-1 transition-all duration-300 dark:hover:bg-white/10 dark:hover:shadow-[0_0_15px_rgba(255,255,255,0.05)]">
+            <span className="text-[10px] font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wider block">
               Email Address
             </span>
             <span className="font-semibold text-gray-900 dark:text-white break-all">
-              {resolvedEmail}
+              {resolvedEmail || 'Not available'}
             </span>
           </div>
 
@@ -76,7 +131,7 @@ export default function MyProfileView({ userEmail, role = 'Merchant', onSignOut 
               Access Role
             </span>
             <span className="font-semibold text-cyan-600 dark:text-cyan-300">
-              {role}
+              {resolvedRole}
             </span>
           </div>
 
@@ -85,9 +140,20 @@ export default function MyProfileView({ userEmail, role = 'Merchant', onSignOut 
               Authentication Type
             </span>
             <span className="font-semibold text-gray-900 dark:text-white">
-              JWT Bearer Token Session
+              {isFacebookConnected ? 'Facebook OAuth 2.0 (JWT)' : 'JWT Bearer Token Session'}
             </span>
           </div>
+
+          {isFacebookConnected && (
+            <div className="p-4 rounded-2xl bg-gray-50 border border-gray-200 hover:bg-gray-100 hover:shadow-sm dark:bg-white/5 dark:backdrop-blur-md dark:border-white/10 space-y-1 transition-all duration-300 dark:hover:bg-white/10 dark:hover:shadow-[0_0_15px_rgba(255,255,255,0.05)]">
+              <span className="text-[10px] font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wider block">
+                Facebook User ID
+              </span>
+              <span className="font-mono font-semibold text-gray-900 dark:text-white break-all">
+                {user?.facebookId || 'Connected'}
+              </span>
+            </div>
+          )}
 
           <div className="p-4 rounded-2xl bg-gray-50 border border-gray-200 hover:bg-gray-100 hover:shadow-sm dark:bg-white/5 dark:backdrop-blur-md dark:border-white/10 space-y-1 transition-all duration-300 dark:hover:bg-white/10 dark:hover:shadow-[0_0_15px_rgba(255,255,255,0.05)]">
             <span className="text-[10px] font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wider block">
