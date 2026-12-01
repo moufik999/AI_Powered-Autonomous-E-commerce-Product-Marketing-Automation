@@ -18,10 +18,48 @@ const userSchema = new mongoose.Schema(
     },
     password: {
       type: String,
-      required: [true, 'Password is required'],
+      required: [
+        function () {
+          return this.isNew && (this.authProvider || 'local') === 'local';
+        },
+        'Password is required',
+      ],
       minlength: [8, 'Password must be at least 8 characters long'],
       select: false,
     },
+    name: {
+      type: String,
+      trim: true,
+    },
+    avatar: {
+      type: String,
+    },
+    authProvider: {
+      type: String,
+      enum: ['local', 'facebook', 'google'],
+      default: 'local',
+    },
+    facebookId: {
+      type: String,
+      sparse: true,
+    },
+    googleId: {
+      type: String,
+      sparse: true,
+    },
+    facebookUserAccessToken: {
+      type: String,
+      select: false,
+    },
+    facebookPages: [
+      {
+        pageId: { type: String, required: true },
+        name: { type: String },
+        category: { type: String },
+        accessToken: { type: String, select: false },
+        tasks: [{ type: String }],
+      },
+    ],
     role: {
       type: String,
       enum: ['Merchant', 'Admin'],
@@ -33,7 +71,7 @@ const userSchema = new mongoose.Schema(
 
 // Hash password before saving
 userSchema.pre('save', async function (next) {
-  if (!this.isModified('password')) return next();
+  if (!this.isModified('password') || !this.password) return next();
   try {
     const salt = await bcrypt.genSalt(12);
     this.password = await bcrypt.hash(this.password, salt);
