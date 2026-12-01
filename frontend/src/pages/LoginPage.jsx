@@ -5,7 +5,9 @@
 
 import React, { useState } from 'react';
 import TuckMascot from '../components/TuckMascot';
+import SocialAuthButtons from '../components/SocialAuthButtons';
 import { useAuth } from '../hooks/useAuth';
+import { useOAuthFlow } from '../hooks/useOAuthFlow';
 
 export default function LoginPage({ onLoginSuccess, onNavigateRegister }) {
   const { login } = useAuth();
@@ -15,6 +17,12 @@ export default function LoginPage({ onLoginSuccess, onNavigateRegister }) {
   const [mascotState, setMascotState] = useState('default');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  const { socialLoading, startOAuth } = useOAuthFlow({
+    onSuccess: onLoginSuccess,
+    setError,
+    setMascotState
+  });
 
   const handlePasswordFocus = () => {
     setMascotState(showPassword ? 'peeking' : 'hiding');
@@ -80,6 +88,14 @@ export default function LoginPage({ onLoginSuccess, onNavigateRegister }) {
               {error}
             </div>
           )}
+
+          <SocialAuthButtons
+            onFacebookClick={() => startOAuth('facebook')}
+            onGoogleClick={() => startOAuth('google')}
+            loadingProvider={socialLoading}
+            disabled={loading}
+            dividerText="OR SIGN IN WITH EMAIL"
+          />
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
