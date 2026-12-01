@@ -80,6 +80,7 @@ function AppRoutes() {
       {/* Public Auth Routes */}
       <Route path="/login" element={<LoginWrapper />} />
       <Route path="/register" element={<RegisterWrapper />} />
+      <Route path="/oauth-callback" element={<Navigate to="/dashboard" replace />} />
 
       {/* Authenticated Routes wrapped in persistent DashboardLayout */}
       <Route element={<AuthenticatedRoutes />}>
