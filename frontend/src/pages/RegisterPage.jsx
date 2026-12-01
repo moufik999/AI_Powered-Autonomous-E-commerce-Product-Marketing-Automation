@@ -5,7 +5,9 @@
 
 import React, { useState } from 'react';
 import TuckMascot from '../components/TuckMascot';
+import SocialAuthButtons from '../components/SocialAuthButtons';
 import { useAuth } from '../hooks/useAuth';
+import { useOAuthFlow } from '../hooks/useOAuthFlow';
 
 export default function RegisterPage({ onRegisterSuccess, onNavigateLogin }) {
   const { register } = useAuth();
@@ -17,6 +19,12 @@ export default function RegisterPage({ onRegisterSuccess, onNavigateLogin }) {
   const [showCelebration, setShowCelebration] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  const { socialLoading, startOAuth } = useOAuthFlow({
+    onSuccess: onRegisterSuccess,
+    setError,
+    setMascotState
+  });
 
   // 4-Criteria Password Evaluation
   const rules = {
@@ -85,6 +93,14 @@ export default function RegisterPage({ onRegisterSuccess, onNavigateLogin }) {
                   {error}
                 </div>
               )}
+
+              <SocialAuthButtons
+                onFacebookClick={() => startOAuth('facebook')}
+                onGoogleClick={() => startOAuth('google')}
+                loadingProvider={socialLoading}
+                disabled={loading}
+                dividerText="OR SIGN UP WITH EMAIL"
+              />
 
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div>
