@@ -6,15 +6,22 @@
 const express = require('express');
 const router = express.Router();
 const facebookController = require('../controllers/facebookController');
+const { protect } = require('../middleware/authMiddleware');
 
-// Publish to Facebook Page (text or photo)
-router.post('/publish', facebookController.publish);
+// Publish to the logged-in user's selected Facebook Page (text or photo)
+router.post('/publish', protect, facebookController.publish);
 
-// Check Facebook Page connection status and metadata
-router.get('/status', facebookController.getPageStatus);
+// Check the logged-in user's Facebook Page connection status
+router.get('/status', protect, facebookController.getPageStatus);
 
-// Get Facebook publishing history
-router.get('/history', facebookController.getPublishedHistory);
+// Get the logged-in user's Facebook publishing history
+router.get('/history', protect, facebookController.getPublishedHistory);
+
+// Multi-user Facebook Page management
+router.get('/pages', protect, facebookController.getPages);
+router.post('/pages/refresh', protect, facebookController.refreshPages);
+router.put('/pages/selected', protect, facebookController.selectPage);
+router.delete('/connection', protect, facebookController.disconnect);
 
 // Auto-Reply Rules API
 router.get('/auto-reply-rules', facebookController.getAutoReplyRules);

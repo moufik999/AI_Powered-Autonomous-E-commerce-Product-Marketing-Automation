@@ -1,60 +1,33 @@
 /**
  * OmniMarket AI - Authentication Context
- * Global state management for authentication tokens, user email, role, and logout.
+ * Global state management for authentication tokens, user profile (incl. synced
+ * Facebook name/avatar/id), the user's connected Facebook Pages and the selected Page.
  */
 
 import React, { createContext, useState, useEffect } from 'react';
 import { authService } from '../services/authService';
+import { facebookService } from '../services/facebookService';
 import { STORAGE_KEYS } from '../utils/constants';
 
 export const AuthContext = createContext(null);
 
 const USER_PROFILE_STORAGE_KEY = 'userProfile';
 
-const decodeJwtPayload = (jwtToken) => {
+const FACEBOOK_PAGES_STORAGE_KEY = 'facebookPages';
+
+const readStoredPages = () => {
   try {
-    const base64Url = jwtToken.split('.')[1];
-    if (!base64Url) return null;
-    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-    const jsonPayload = decodeURIComponent(
-      atob(base64)
-        .split('')
-        .map((c) => `%${(`00${c.charCodeAt(0).toString(16)}`).slice(-2)}`)
-        .join('')
-    );
-    return JSON.parse(jsonPayload);
+    const raw = localStorage.getItem(FACEBOOK_PAGES_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
-    return null;
+    return [];
   }
-};
-
-const captureUrlToken = () => {
-  if (typeof window === 'undefined') return null;
-  const params = new URLSearchParams(window.location.search);
-  const urlToken = params.get('token');
-  if (!urlToken) return null;
-
-  localStorage.setItem(STORAGE_KEYS.TOKEN, urlToken);
-  const decoded = decodeJwtPayload(urlToken);
-  if (decoded?.email) {
-    localStorage.setItem(STORAGE_KEYS.USER_EMAIL, decoded.email);
-  }
-  if (decoded?.role) {
-    localStorage.setItem(STORAGE_KEYS.USER_ROLE, decoded.role);
-  }
-
-  params.delete('token');
-  const remaining = params.toString();
-  const cleanUrl = `${window.location.pathname}${remaining ? `?${remaining}` : ''}${window.location.hash || ''}`;
-  window.history.replaceState({}, '', cleanUrl);
-  return urlToken;
 };
 
 export const AuthProvider = ({ children }) => {
-  const [token, setToken] = useState(() => {
-    const captured = captureUrlToken();
-    return captured || localStorage.getItem(STORAGE_KEYS.TOKEN) || null;
-  });
+  const [token, setToken] = useState(() => localStorage.getItem(STORAGE_KEYS.TOKEN) || null);
+  const [facebookPages, setFacebookPages] = useState(readStoredPages);
 
   const [user, setUser] = useState(() => {
     try {
@@ -72,6 +45,12 @@ export const AuthProvider = ({ children }) => {
 
   const [loading, setLoading] = useState(false);
 
+  const persistFacebookPages = (pages) => {
+    if (!Array.isArray(pages)) return;
+    localStorage.setItem(FACEBOOK_PAGES_STORAGE_KEY, JSON.stringify(pages));
+    setFacebookPages(pages);
+  };
+
   const persistUserProfile = (userObj) => {
     if (!userObj) return;
     if (userObj.email) {
@@ -86,9 +65,7 @@ export const AuthProvider = ({ children }) => {
     const userObj = data.user || { email: fallbackEmail, role: 'Merchant' };
 
     localStorage.setItem(STORAGE_KEYS.TOKEN, data.token);
-    if (Array.isArray(data.facebookPages)) {
-      localStorage.setItem('facebookPages', JSON.stringify(data.facebookPages));
-    }
+    persistFacebookPages(Array.isArray(data.facebookPages) ? data.facebookPages : []);
 
     setToken(data.token);
     persistUserProfile(userObj);
@@ -102,8 +79,10 @@ export const AuthProvider = ({ children }) => {
     try {
       const res = await authService.getProfile();
       if (res?.user) {
-        persistUserProfile(res.user);
-        return res.user;
+        const { facebookPages: pages, ...profile } = res.user;
+        persistUserProfile(profile);
+        persistFacebookPages(pages || []);
+        return profile;
       }
       return null;
     } catch (err) {
@@ -150,12 +129,39 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  // Apply a { pages, selectedPageId } response from the Facebook page endpoints
+  const applyPagesResponse = (res) => {
+    const pages = res?.pages || res?.data?.pages || [];
+    const selectedPageId = res?.selectedPageId ?? res?.data?.selectedPageId ?? null;
+    persistFacebookPages(pages);
+    setUser((prev) => {
+      const next = { ...(prev || {}), selectedFacebookPageId: selectedPageId };
+      localStorage.setItem(USER_PROFILE_STORAGE_KEY, JSON.stringify(next));
+      return next;
+    });
+    return res;
+  };
+
+  const selectFacebookPage = async (pageId) => applyPagesResponse(await facebookService.selectPage(pageId));
+
+  const refreshFacebookPages = async () => applyPagesResponse(await facebookService.refreshPages());
+
+  const disconnectFacebook = async () => {
+    const res = applyPagesResponse(await facebookService.disconnect());
+    await refreshProfile();
+    return res;
+  };
+
+  const selectedPage =
+    facebookPages.find((p) => p.pageId === user?.selectedFacebookPageId) || null;
+
   const logout = () => {
     localStorage.removeItem(STORAGE_KEYS.TOKEN);
     localStorage.removeItem(STORAGE_KEYS.USER_EMAIL);
     localStorage.removeItem(STORAGE_KEYS.USER_ROLE);
     localStorage.removeItem(USER_PROFILE_STORAGE_KEY);
-    localStorage.removeItem('facebookPages');
+    localStorage.removeItem(FACEBOOK_PAGES_STORAGE_KEY);
+    setFacebookPages([]);
     setToken(null);
     setUser(null);
   };
@@ -171,7 +177,12 @@ export const AuthProvider = ({ children }) => {
         register,
         loginWithOAuthCode,
         refreshProfile,
-        logout
+        logout,
+        facebookPages,
+        selectedPage,
+        selectFacebookPage,
+        refreshFacebookPages,
+        disconnectFacebook
       }}
     >
       {children}

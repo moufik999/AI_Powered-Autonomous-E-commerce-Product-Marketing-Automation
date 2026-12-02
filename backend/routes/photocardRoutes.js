@@ -6,6 +6,10 @@
 const express = require('express');
 const router = express.Router();
 const photocardController = require('../controllers/photocardController');
+const { optionalAuth } = require('../middleware/authMiddleware');
+
+// Attach the logged-in user (if any) so generated photocards/posts are saved to their account
+router.use(optionalAuth);
 
 // Generate AI Photocard
 router.post('/generate', photocardController.generatePhotocard);

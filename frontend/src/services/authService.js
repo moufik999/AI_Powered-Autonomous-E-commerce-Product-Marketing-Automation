@@ -19,9 +19,11 @@ export const authService = {
     });
   },
 
-  getOAuthUrl: async (provider, returnTo) => {
+  // mode = 'link' connects Facebook to the currently logged-in account
+  getOAuthUrl: async (provider, returnTo, mode) => {
     const params = new URLSearchParams();
     if (returnTo) params.set('returnTo', returnTo);
+    if (mode) params.set('mode', mode);
     const qs = params.toString();
     return request(`/auth/${provider}/url${qs ? `?${qs}` : ''}`, {
       method: 'GET'

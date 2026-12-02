@@ -9,6 +9,7 @@ import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-route
 import { AuthProvider, useAuth } from './context/AuthContext';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
+import OAuthCallbackPage from './pages/OAuthCallbackPage';
 import DashboardLayout from './layouts/DashboardLayout';
 import Dashboard from './pages/Dashboard';
 import RAGPostGenerator from './components/RAGPostGenerator';
@@ -30,7 +31,7 @@ function AuthenticatedRoutes() {
     navigate('/login');
   };
 
-  const currentEmail = user?.email || localStorage.getItem('userEmail') || 'moufik241-35-391@diu.edu.bd';
+  const currentEmail = user?.email || localStorage.getItem('userEmail') || '';
 
   return (
     <DashboardLayout
@@ -80,7 +81,7 @@ function AppRoutes() {
       {/* Public Auth Routes */}
       <Route path="/login" element={<LoginWrapper />} />
       <Route path="/register" element={<RegisterWrapper />} />
-      <Route path="/oauth-callback" element={<Navigate to="/dashboard" replace />} />
+      <Route path="/oauth-callback" element={<OAuthCallbackPage />} />
 
       {/* Authenticated Routes wrapped in persistent DashboardLayout */}
       <Route element={<AuthenticatedRoutes />}>

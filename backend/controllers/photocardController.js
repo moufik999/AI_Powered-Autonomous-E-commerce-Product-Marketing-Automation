@@ -141,7 +141,7 @@ exports.generatePhotocard = asyncHandler(async (req, res) => {
 
     // Auto-save comprehensive Post record (with duplicate prevention)
     try {
-      const resolvedUserEmail = req.body.userEmail || req.user?.email || 'moufik241-35-391@diu.edu.bd';
+      const resolvedUserEmail = req.user?.email || req.body.userEmail || 'anonymous@omnimarket.local';
       const resolvedCaption = req.body.generatedCaption || req.body.caption || analysis.marketingHeadline || `🔥 Hot Deal on ${productName}! ${discount ? `Limited ${discount} special offer.` : ''} Shop now at Amar bazar.`;
       
       const existingDuplicate = await Post.findOne({ photocardUrl: uploadResult.secureUrl });

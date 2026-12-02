@@ -1,25 +1,32 @@
 /**
  * OmniMarket AI - Shared OAuth Flow Hook
- * Redirects "Continue with Facebook" directly to backend /api/auth/facebook
- * and handles OAuth error / callback parameters cleanly.
+ * "Continue with Facebook" asks the backend for a Facebook OAuth dialog URL
+ * (with page permissions + signed state) and sends the browser there.
+ * Facebook redirects back to the backend callback, which exchanges the code and
+ * returns the browser to /oauth-callback (see pages/OAuthCallbackPage.jsx).
+ * Google still returns to the login/register page and is handled here.
  */
 
 import { useState, useEffect } from 'react';
 import { authService } from '../services/authService';
 import { useAuth } from './useAuth';
 
-const getFacebookOAuthEndpoint = () => {
-  const envUrl = import.meta.env.VITE_API_URL || import.meta.env.REACT_APP_API_URL;
-  if (!envUrl) {
-    return 'http://localhost:5000/api/auth/facebook';
-  }
-  const clean = envUrl.trim().replace(/\/+$/, '');
-  return clean.endsWith('/api') ? `${clean}/auth/facebook` : `${clean}/api/auth/facebook`;
-};
-
 const OAUTH_ERROR_MESSAGES = {
   facebook_auth_failed:
     'Facebook authentication failed or was cancelled. Please try again or sign in with email.'
+};
+
+/**
+ * Start the Facebook OAuth flow.
+ * @param {'login'|'link'} mode - 'link' connects Facebook to the logged-in account
+ */
+export const startFacebookOAuth = async (mode = 'login') => {
+  const returnTo = `${window.location.origin}/oauth-callback`;
+  const data = await authService.getOAuthUrl('facebook', returnTo, mode === 'link' ? 'link' : undefined);
+  if (!data?.url || !data.url.startsWith('https://www.facebook.com/')) {
+    throw new Error('Unable to start Facebook login. Please try again.');
+  }
+  window.location.assign(data.url);
 };
 
 export function useOAuthFlow({ onSuccess, setError, setMascotState }) {
@@ -74,12 +81,12 @@ export function useOAuthFlow({ onSuccess, setError, setMascotState }) {
     setError('');
     setSocialLoading(provider);
 
-    if (provider === 'facebook') {
-      window.location.href = getFacebookOAuthEndpoint();
-      return;
-    }
-
     try {
+      if (provider === 'facebook') {
+        await startFacebookOAuth('login');
+        return;
+      }
+
       const returnTo = `${window.location.origin}${window.location.pathname}`;
       const data = await authService.getOAuthUrl(provider, returnTo);
       if (!data?.url) {

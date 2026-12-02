@@ -10,6 +10,8 @@ import { useRAGPost } from '../hooks/useRAGPost';
 import { removeImageBackground } from '../utils/photocardCompositor';
 import { photocardService } from '../services/photocardService';
 import { postService } from '../services/postService';
+import { useAuth } from '../context/AuthContext';
+import { useNavigate } from 'react-router-dom';
 
 const CATEGORY_SUGGESTIONS = [
   'Gaming',
@@ -45,6 +47,9 @@ const RAGPostGenerator = () => {
     generate: generatePostText,
     publishToFacebook
   } = useRAGPost();
+  const { user, selectedPage } = useAuth();
+  const navigate = useNavigate();
+  const activeUserEmail = user?.email || localStorage.getItem('userEmail') || '';
 
   const [isDragging, setIsDragging] = useState(false);
   const [activePublishIndex, setActivePublishIndex] = useState(null);
@@ -119,7 +124,6 @@ const RAGPostGenerator = () => {
 
     // 2. Generate AI Photocard via Sharp + OpenAI + Gemini backend pipeline
     setGeneratingPhotocard(true);
-    const activeUserEmail = localStorage.getItem('userEmail') || 'moufik241-35-391@diu.edu.bd';
     try {
       const res = await photocardService.generatePhotocard({
         productName: productName.trim(),
@@ -228,6 +232,11 @@ const RAGPostGenerator = () => {
 
   // Publish to Facebook (Caption + High-Res Photocard)
   const handlePublishClick = async (captionText, index) => {
+    if (!selectedPage) {
+      alert('Please connect Facebook and select the Page to publish to first.');
+      navigate('/profile');
+      return;
+    }
     setActivePublishIndex(index);
     const photocardUrl = photocardResult?.finalImageUrl || imagePreviewUrl || null;
     const result = await publishToFacebook(captionText, 'Facebook', photocardUrl);
@@ -244,13 +253,14 @@ const RAGPostGenerator = () => {
             discount: discount.trim(),
             generatedCaption: captionText,
             photocardUrl: photocardResult?.finalImageUrl || '',
-            facebookPostId: fbPostId
+            facebookPostId: fbPostId,
+            facebookPageId: result.data?.pageId || selectedPage.pageId
           });
         } catch (e) {
           console.debug('Failed to sync published post ID to Mongo:', e.message);
         }
       }
-      alert(`Post and Photocard successfully published to Amar bazar Page live! 🚀`);
+      alert(`Post and Photocard successfully published to ${result.data?.pageName || selectedPage.name}! 🚀`);
     } else {
       alert(`Publishing failed: ${result.message}`);
     }
@@ -627,10 +637,12 @@ const RAGPostGenerator = () => {
                       <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
                       <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
                     </svg>
-                    <span>Publishing Caption & Photocard to Amar bazar Live...</span>
+                    <span>Publishing Caption & Photocard to {selectedPage?.name || 'your Page'}...</span>
                   </>
                 ) : (
-                  <span>Publish to Facebook 🚀</span>
+                  <span>
+                    {selectedPage ? `Publish to ${selectedPage.name} 🚀` : 'Select a Facebook Page to publish'}
+                  </span>
                 )}
               </button>
             </div>

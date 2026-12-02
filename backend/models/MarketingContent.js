@@ -40,6 +40,14 @@ const marketingContentSchema = new mongoose.Schema(
       type: String,
       default: null
     },
+    facebookPageId: {
+      type: String,
+      default: null
+    },
+    facebookPageName: {
+      type: String,
+      default: ''
+    },
     imageUrl: {
       type: String,
       default: null

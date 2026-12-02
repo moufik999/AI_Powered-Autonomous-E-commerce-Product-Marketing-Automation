@@ -6,9 +6,8 @@
 
 const aiService = require('../services/aiService');
 const ragService = require('../services/ragService');
-const facebookService = require('../services/facebookService');
+const publishService = require('../services/publishService');
 const MarketingContent = require('../models/MarketingContent');
-const Post = require('../models/Post');
 const mongoose = require('mongoose');
 const { asyncHandler } = require('../middleware/errorMiddleware');
 const { successResponse } = require('../utils/apiResponse');
@@ -125,69 +124,19 @@ exports.generateVariations = asyncHandler(async (req, res) => {
 });
 
 // Backward-compatible publish endpoint for legacy /api/ai/publish
+// Now publishes to the logged-in user's selected Facebook Page.
 exports.publishToSocialMedia = asyncHandler(async (req, res) => {
-  const { caption, imageUrl = null, platform = 'Facebook' } = req.body;
+  const { caption, imageUrl = null, platform = 'Facebook', pageId = null } = req.body;
 
-  const publishResult = await facebookService.publishPost({
-    caption,
-    imageUrl
-  });
-
-  if (publishResult.postId) {
-    try {
-      await MarketingContent.create({
-        user: req.user?._id || null,
-        caption,
-        imageUrl,
-        platform,
-        status: 'published',
-        facebookPostId: publishResult.postId,
-        publishedAt: new Date()
-      });
-
-      let updated = false;
-      if (imageUrl && !imageUrl.startsWith('data:image')) {
-        const updateRes = await Post.findOneAndUpdate(
-          { photocardUrl: imageUrl },
-          { $set: { facebookPostId: publishResult.postId } },
-          { sort: { createdAt: -1 }, new: true }
-        );
-        if (updateRes) updated = true;
-      }
-
-      if (!updated && caption) {
-        const lines = caption.split('\n').map(l => l.trim()).filter(Boolean);
-        const firstLine = lines[0] || '';
-        const updateRes = await Post.findOneAndUpdate(
-          {
-            $or: [
-              { generatedCaption: { $regex: new RegExp(firstLine.substring(0, 30).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') } },
-              { createdAt: { $gte: new Date(Date.now() - 300000) } }
-            ]
-          },
-          { $set: { facebookPostId: publishResult.postId } },
-          { sort: { createdAt: -1 }, new: true }
-        );
-        if (updateRes) updated = true;
-      }
-
-      if (!updated) {
-        await Post.findOneAndUpdate(
-          {},
-          { $set: { facebookPostId: publishResult.postId } },
-          { sort: { createdAt: -1 } }
-        );
-      }
-    } catch (dbErr) {
-      logger.debug('Failed to record published content in DB:', dbErr.message);
-    }
-  }
+  const publishResult = await publishService.publishForUser(req.user, { caption, imageUrl, platform, pageId });
 
   // Returns identical response shape expected by existing frontend
   return res.status(200).json({
     success: true,
     message: publishResult.message,
     data: publishResult.data,
-    postId: publishResult.postId
+    postId: publishResult.postId,
+    pageId: publishResult.pageId,
+    pageName: publishResult.pageName
   });
 });

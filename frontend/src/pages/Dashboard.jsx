@@ -9,15 +9,21 @@ import { useNavigate, useOutletContext } from 'react-router-dom';
 import { postService } from '../services/postService';
 import { useAuth } from '../context/AuthContext';
 import AutoReplyRules from '../components/AutoReplyRules';
+import FacebookPagesPanel from '../components/FacebookPagesPanel';
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, refreshProfile } = useAuth();
   const outletContext = useOutletContext() || {};
   const activeEmail = outletContext.userEmail || user?.email || localStorage.getItem('userEmail') || '';
 
   const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(true);
+
+  // Sync profile + Facebook Pages as soon as the dashboard opens (e.g. right after Facebook login)
+  useEffect(() => {
+    refreshProfile();
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
@@ -52,7 +58,7 @@ export default function Dashboard() {
             Dashboard Overview
           </h1>
           <p className="text-xs sm:text-sm text-gray-700 dark:text-slate-400 mt-1">
-            Real-time analytics and dynamic post metrics for {activeEmail || 'your store'}.
+            Real-time analytics and dynamic post metrics for {user?.name || activeEmail || 'your store'}.
           </p>
         </div>
 
@@ -63,6 +69,9 @@ export default function Dashboard() {
           <span>⚡</span> Create New Post
         </button>
       </div>
+
+      {/* Facebook Page selection for multi-user automated posting */}
+      <FacebookPagesPanel compact />
 
       {/* 2. Single Prominent Stat Card: "Total Posts Generated" */}
       <div className="relative p-8 sm:p-12 rounded-3xl bg-white shadow-sm border border-gray-200 hover:border-gray-300 hover:shadow-md dark:bg-white/5 dark:backdrop-blur-md dark:border-white/10 dark:shadow-2xl overflow-hidden group dark:hover:border-white/40 dark:hover:shadow-[0_0_15px_rgba(255,255,255,0.1)] transition-all duration-300">
