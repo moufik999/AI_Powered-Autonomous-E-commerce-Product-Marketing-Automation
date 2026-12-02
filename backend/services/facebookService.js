@@ -9,6 +9,16 @@ const axios = require('axios');
 const facebookConfig = require('../config/facebook');
 const logger = require('../utils/logger');
 
+// Lazy require to avoid a circular import (facebookPageService -> models -> ...)
+const getPageService = () => require('./facebookPageService');
+
+/**
+ * Legacy single-page mode (FB_PAGE_ID + FB_PAGE_ACCESS_TOKEN from .env).
+ * Disabled by default so every user's posts go to their own selected Page.
+ */
+const isGlobalPageFallbackEnabled = () =>
+  String(process.env.ALLOW_GLOBAL_PAGE_FALLBACK || '').toLowerCase() === 'true';
+
 class FacebookService {
   constructor() {
     this._cachedPageToken = null;
@@ -34,8 +44,7 @@ class FacebookService {
     }
 
     try {
-      const pageInfoUrl = `${facebookConfig.getBaseUrl()}/${facebookConfig.getGraphApiVersion()}/${cleanId}
-      ?fields=id,name,access_token&access_token=${encodeURIComponent(cleanToken)}`;
+      const pageInfoUrl = `${facebookConfig.getBaseUrl()}/${facebookConfig.getGraphApiVersion()}/${cleanId}?fields=id,name,access_token&access_token=${encodeURIComponent(cleanToken)}`;
       const res = await fetch(pageInfoUrl);
       const data = await res.json();
 
@@ -54,6 +63,22 @@ class FacebookService {
   }
 
   /**
+   * Token for webhook auto-replies: the connected user's Page token for this page,
+   * falling back to the legacy .env token.
+   */
+  async resolveReplyToken(pageId) {
+    try {
+      const token = await getPageService().findPageAccessTokenByPageId(pageId);
+      if (token) return token;
+    } catch (err) {
+      logger.debug(`Per-page token lookup failed: ${err.message}`);
+    }
+    const configured = facebookConfig.getAccessToken();
+    if (!configured) return null;
+    return this.getEffectivePageAccessToken(pageId, configured);
+  }
+
+  /**
    * Publish a text post or photo post to the configured Facebook Page
    * @param {Object} params
    * @param {string} params.caption - The marketing post text
@@ -61,11 +86,13 @@ class FacebookService {
    * @param {string} [params.pageId] - Optional custom page ID (defaults to config)
    * @returns {Promise<{success: boolean, postId: string, message: string, platform: string, data: any}>}
    */
-  async publishPost({ caption, imageUrl = null, pageId = null }) {
-    if (!facebookConfig.isFacebookConfigured()) {
-      const error = new Error('Facebook Page Access Token or Page ID is not configured on the server.');
+  async publishPost({ caption, imageUrl = null, pageId = null, pageAccessToken = null, pageName = '' }) {
+    const usingUserPage = Boolean(pageAccessToken && pageId);
+
+    if (!usingUserPage && (!isGlobalPageFallbackEnabled() || !facebookConfig.isFacebookConfigured())) {
+      const error = new Error('No Facebook Page selected. Continue with Facebook and select a Page in your dashboard.');
       error.statusCode = 400;
-      error.code = 'FB_NOT_CONFIGURED';
+      error.code = 'FB_PAGE_NOT_SELECTED';
       throw error;
     }
 
@@ -76,11 +103,13 @@ class FacebookService {
       throw error;
     }
 
-    const targetPageId = pageId || facebookConfig.getPageId();
-    const rawConfiguredToken = facebookConfig.getAccessToken();
+    const targetPageId = usingUserPage ? String(pageId) : facebookConfig.getPageId();
 
-    // Automatically resolve Page Access Token (handles both User Tokens and direct Page Tokens)
-    const effectiveToken = await this.getEffectivePageAccessToken(targetPageId, rawConfiguredToken);
+    // Per-user Page Access Token (multi-tenant) or legacy .env token
+    const effectiveToken = usingUserPage
+      ? pageAccessToken
+      : await this.getEffectivePageAccessToken(targetPageId, facebookConfig.getAccessToken());
+    const proof = getPageService().appSecretProof(effectiveToken);
 
     try {
       let response;
@@ -101,6 +130,7 @@ class FacebookService {
             formData.append('source', blob, 'photocard.png');
             formData.append('caption', caption.trim());
             formData.append('access_token', effectiveToken.trim());
+            if (proof) formData.append('appsecret_proof', proof);
 
             const res = await fetch(photosUrl, {
               method: 'POST',
@@ -124,7 +154,8 @@ class FacebookService {
             body: JSON.stringify({
               url: cleanImageUrl,
               caption: caption.trim(),
-              access_token: effectiveToken.trim()
+              access_token: effectiveToken.trim(),
+              ...(proof ? { appsecret_proof: proof } : {})
             })
           });
           const data = await res.json();
@@ -147,7 +178,8 @@ class FacebookService {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             message: caption.trim(),
-            access_token: effectiveToken.trim()
+            access_token: effectiveToken.trim(),
+            ...(proof ? { appsecret_proof: proof } : {})
           })
         });
         const data = await res.json();
@@ -166,12 +198,13 @@ class FacebookService {
       return {
         success: true,
         postId,
-        message: 'Successfully published to Amar bazar Page live! 🚀',
+        message: `Successfully published to ${pageName || 'your Facebook Page'}! 🚀`,
         platform: 'Facebook',
         data: {
           id: postId,
           post_id: response.data.post_id || response.data.id,
           pageId: targetPageId,
+          pageName: pageName || '',
           publishedAt: new Date()
         }
       };
@@ -191,7 +224,7 @@ class FacebookService {
       const error = new Error();
 
       if (errorCode === 190) {
-        error.message = 'The Facebook Page Access Token has expired or is invalid. Please refresh the token in server settings.';
+        error.message = 'The Facebook Page Access Token has expired or is invalid. Please continue with Facebook again to reconnect your Page.';
         error.code = 'FB_TOKEN_EXPIRED';
         error.statusCode = 401;
       } else if (errorCode === 200 || errorCode === 10) {
@@ -227,8 +260,10 @@ class FacebookService {
     }
 
     const targetPageId = pageId || facebookConfig.getPageId();
-    const rawConfiguredToken = facebookConfig.getAccessToken();
-    const effectiveToken = await this.getEffectivePageAccessToken(targetPageId, rawConfiguredToken);
+    const effectiveToken = await this.resolveReplyToken(targetPageId);
+    if (!effectiveToken) {
+      return { success: false, error: `No access token available for Page ${targetPageId}` };
+    }
     const messagesUrl = facebookConfig.getMessagesUrl(targetPageId);
 
     try {
@@ -280,8 +315,10 @@ class FacebookService {
     }
 
     const targetPageId = pageId || facebookConfig.getPageId();
-    const rawConfiguredToken = facebookConfig.getAccessToken();
-    const effectiveToken = await this.getEffectivePageAccessToken(targetPageId, rawConfiguredToken);
+    const effectiveToken = await this.resolveReplyToken(targetPageId);
+    if (!effectiveToken) {
+      return { success: false, error: `No access token available for Page ${targetPageId}` };
+    }
     const commentReplyUrl = facebookConfig.getCommentReplyUrl(commentId);
 
     try {

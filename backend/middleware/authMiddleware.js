@@ -54,6 +54,22 @@ const protect = async (req, res, next) => {
   }
 };
 
+/**
+ * Attach req.user when a valid Bearer token is present, but never block the request.
+ */
+const optionalAuth = async (req, res, next) => {
+  const header = req.headers.authorization || '';
+  if (!header.startsWith('Bearer ')) return next();
+  try {
+    const decoded = jwt.verify(header.split(' ')[1], JWT_SECRET);
+    const user = await User.findById(decoded.id).select('-password');
+    if (user) req.user = user;
+  } catch {
+    // ignore invalid/expired tokens for optional auth
+  }
+  return next();
+};
+
 const authorize = (...roles) => {
   return (req, res, next) => {
     if (!req.user || !roles.includes(req.user.role)) {
@@ -69,5 +85,6 @@ const authorize = (...roles) => {
 
 module.exports = {
   protect,
+  optionalAuth,
   authorize
 };

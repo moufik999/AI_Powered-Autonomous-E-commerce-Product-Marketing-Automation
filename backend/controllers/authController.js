@@ -68,49 +68,91 @@ exports.login = asyncHandler(async (req, res) => {
   });
 });
 
-// Direct Facebook OAuth Initiation (GET /api/auth/facebook)
-exports.initiateFacebookAuth = (req, res) => {
-  const clientUrl = authService.getClientUrl();
+/**
+ * Build the frontend /oauth-callback URL on the (allow-listed) origin the user came from.
+ */
+const buildFrontendCallbackUrl = (returnTo, params) => {
+  let origin = authService.getClientUrl();
   try {
-    const callbackUrl = getFacebookCallbackUrl(req);
-    const dialogUrl = authService.getFacebookOAuthDialogUrl(callbackUrl);
-    return res.redirect(dialogUrl);
+    origin = new URL(returnTo).origin;
+  } catch {
+    // fall back to CLIENT_URL
+  }
+  return `${origin}/oauth-callback?${new URLSearchParams(params).toString()}`;
+};
+
+// Facebook Login entry point (GET /api/auth/facebook?returnTo=...)
+// Full-page redirect to the Facebook OAuth dialog.
+exports.initiateFacebookAuth = (req, res) => {
+  const returnTo = authService.sanitizeReturnUrl(req.query.returnTo);
+  try {
+    const url = authService.getFacebookAuthUrl({
+      callbackUrl: getFacebookCallbackUrl(req),
+      returnTo
+    });
+    return res.redirect(url);
   } catch (err) {
     logger.warn(`✗ Facebook OAuth initiation failed: ${err.message}`);
-    return res.redirect(`${clientUrl}/login?error=facebook_auth_failed`);
+    return res.redirect(buildFrontendCallbackUrl(returnTo, { oauth_error: err.message, provider: 'facebook' }));
   }
 };
 
-// Direct Facebook OAuth Callback (GET /api/auth/facebook/callback)
+// Facebook OAuth callback (GET /api/auth/facebook/callback)
+// Exchanges the code server-side, then sends the browser back to the app's
+// /oauth-callback page with a one-time exchange code (never the access token).
 exports.facebookCallback = async (req, res) => {
-  const clientUrl = authService.getClientUrl();
-  const { code, error, error_description } = req.query;
+  const { code, state, error, error_description, error_reason } = req.query;
+  const { valid, returnTo, linkUserId } = authService.decodeOAuthState(state, 'facebook');
 
   if (error || !code) {
-    logger.warn(`✗ Facebook OAuth cancelled/failed: ${error_description || error || 'Missing code'}`);
-    return res.redirect(`${clientUrl}/login?error=facebook_auth_failed`);
+    const reason = error_reason === 'user_denied'
+      ? 'Facebook login was cancelled.'
+      : error_description || error || 'Facebook authentication failed.';
+    logger.warn(`✗ Facebook OAuth cancelled/failed: ${reason}`);
+    return res.redirect(buildFrontendCallbackUrl(returnTo, { oauth_error: reason, provider: 'facebook' }));
+  }
+
+  if (!valid) {
+    return res.redirect(
+      buildFrontendCallbackUrl(returnTo, {
+        oauth_error: 'Facebook login session expired or is invalid. Please try again.',
+        provider: 'facebook'
+      })
+    );
   }
 
   try {
-    const callbackUrl = getFacebookCallbackUrl(req);
-    const { token, user } = await authService.authenticateWithFacebookCode({
+    const oauthCode = await authService.handleFacebookCallback({
       code,
-      callbackUrl
+      callbackUrl: getFacebookCallbackUrl(req),
+      linkUserId
     });
-    logger.info(`✓ Facebook OAuth Login Success: ${user.email}`);
-    return res.redirect(`${clientUrl}/dashboard?token=${encodeURIComponent(token)}`);
+    return res.redirect(buildFrontendCallbackUrl(returnTo, { oauth_code: oauthCode, provider: 'facebook' }));
   } catch (err) {
     logger.warn(`✗ Facebook OAuth Callback Error: ${err.message}`);
-    return res.redirect(`${clientUrl}/login?error=facebook_auth_failed`);
+    return res.redirect(
+      buildFrontendCallbackUrl(returnTo, {
+        oauth_error: err.message || 'Facebook authentication failed.',
+        provider: 'facebook'
+      })
+    );
   }
 };
 
-// Get Facebook OAuth authorization URL
+// Get Facebook OAuth authorization URL (GET /api/auth/facebook/url?returnTo=...&mode=link)
+// mode=link requires a logged-in user and links Facebook to that account.
 exports.getFacebookAuthUrl = asyncHandler(async (req, res) => {
-  const callbackUrl = getFacebookCallbackUrl(req);
+  const linkMode = req.query.mode === 'link';
+  if (linkMode && !req.user) {
+    const error = new Error('Please sign in before connecting a Facebook account.');
+    error.statusCode = 401;
+    throw error;
+  }
+
   const url = authService.getFacebookAuthUrl({
-    callbackUrl,
-    returnTo: req.query.returnTo
+    callbackUrl: getFacebookCallbackUrl(req),
+    returnTo: req.query.returnTo,
+    linkUserId: linkMode ? req.user._id : null
   });
 
   return successResponse(res, {
@@ -150,6 +192,7 @@ exports.exchangeOAuthCode = asyncHandler(async (req, res) => {
     message: 'Social login successful',
     token: result.token,
     user: result.user,
+    mode: result.mode,
     facebookPages: result.facebookPages
   });
 });

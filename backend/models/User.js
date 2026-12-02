@@ -41,25 +41,47 @@ const userSchema = new mongoose.Schema(
     },
     facebookId: {
       type: String,
-      sparse: true,
+      index: true,
     },
     googleId: {
       type: String,
       sparse: true,
     },
+    // Encrypted at rest (AES-256-GCM, see utils/tokenCrypto.js). Never selected by default.
     facebookUserAccessToken: {
       type: String,
       select: false,
     },
+    facebookTokenExpiresAt: {
+      type: Date,
+      default: null,
+    },
+    facebookGrantedScopes: [{ type: String }],
     facebookPages: [
       {
+        _id: false,
         pageId: { type: String, required: true },
         name: { type: String },
         category: { type: String },
+        picture: { type: String },
+        // Encrypted Page Access Token (AES-256-GCM)
         accessToken: { type: String, select: false },
         tasks: [{ type: String }],
       },
     ],
+    selectedFacebookPageId: {
+      type: String,
+      default: null,
+    },
+    facebookConnectedAt: {
+      type: Date,
+      default: null,
+    },
+    // One-time nonce for the short-lived OAuth exchange code (prevents code replay)
+    oauthExchangeNonce: {
+      type: String,
+      select: false,
+    },
     role: {
       type: String,
       enum: ['Merchant', 'Admin'],
@@ -80,6 +102,21 @@ userSchema.pre('save', async function (next) {
     next(err);
   }
 });
+
+/**
+ * Public (token-free) view of the user's Facebook pages
+ */
+userSchema.methods.getPublicFacebookPages = function () {
+  return (this.facebookPages || []).map((p) => ({
+    pageId: p.pageId,
+    name: p.name || '',
+    category: p.category || '',
+    picture: p.picture || '',
+    tasks: p.tasks || [],
+    canPost: !p.tasks || p.tasks.length === 0 || p.tasks.includes('CREATE_CONTENT'),
+    isSelected: p.pageId === this.selectedFacebookPageId,
+  }));
+};
 
 // Compare password method
 userSchema.methods.comparePassword = async function (enteredPassword) {

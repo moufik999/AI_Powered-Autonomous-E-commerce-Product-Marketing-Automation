@@ -18,7 +18,7 @@ const getGraphApiVersion = () => {
     const v = match[0];
     return v.startsWith('v') ? v : `v${v}`;
   }
-  return 'v18.0';
+  return 'v23.0';
 };
 
 const getBaseUrl = () => {

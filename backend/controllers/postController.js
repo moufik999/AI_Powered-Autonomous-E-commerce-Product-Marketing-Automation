@@ -1,35 +1,49 @@
 const Post = require('../models/Post');
-const Photocard = require('../models/Photocard');
 const MarketingContent = require('../models/MarketingContent');
 const axios = require('axios');
 const { asyncHandler } = require('../middleware/errorMiddleware');
 const { successResponse, errorResponse } = require('../utils/apiResponse');
 const logger = require('../utils/logger');
 
-const getFBConfig = () => {
-  const rawBase = (process.env.FB_GRAPH_BASE_URL || 'https://graph.facebook.com').replace(/\/+$/, '');
-  const version = (process.env.FB_GRAPH_API_VERSION || 'v18.0').replace(/^\/?/, '');
-  const token = (process.env.FB_PAGE_ACCESS_TOKEN || '').trim().replace(/^["']|["']$/g, '');
-  const pageId = (process.env.FB_PAGE_ID || '1469331552924612').trim().replace(/^["']|["']$/g, '');
-  return {
-    baseUrl: `${rawBase}/${version}`,
-    token,
-    pageId
-  };
-};
+const facebookPageService = require('../services/facebookPageService');
+const facebookConfig = require('../config/facebook');
 
-async function fetchFBInsights(rawPostId) {
-  if (!rawPostId) {
-    return { reactionsCount: 0, likesCount: 0, commentsCount: 0, repliesCount: 0, sharesCount: 0 };
+const EMPTY_INSIGHTS = { reactionsCount: 0, likesCount: 0, commentsCount: 0, repliesCount: 0, sharesCount: 0 };
+
+const escapeRegex = (str) => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// Records owned by the logged-in user (new records carry userId; older ones only userEmail)
+const ownerFilter = (user) => ({
+  $or: [
+    { userId: user._id.toString() },
+    { userEmail: { $regex: new RegExp(`^${escapeRegex(user.email)}$`, 'i') } }
+  ]
+});
+
+/**
+ * Resolve the Page + Page Access Token used to read insights for a post.
+ * Uses the page the post was published to (or the user's selected page).
+ */
+async function resolveInsightsTarget(user, post) {
+  try {
+    const target = await facebookPageService.getPublishTarget(user._id, post.facebookPageId || null);
+    return { pageId: target.pageId, token: target.pageAccessToken };
+  } catch (err) {
+    logger.debug(`[Facebook Insights] No per-user page token: ${err.message}`);
+    return { pageId: post.facebookPageId || '', token: '' };
+  }
+}
+
+async function fetchFBInsights(rawPostId, { pageId, token }) {
+  if (!rawPostId || !token) {
+    return EMPTY_INSIGHTS;
   }
 
-  const { baseUrl, token, pageId } = getFBConfig();
-  if (!token) {
-    return { reactionsCount: 0, likesCount: 0, commentsCount: 0, repliesCount: 0, sharesCount: 0 };
-  }
+  const baseUrl = `${facebookConfig.getBaseUrl()}/${facebookConfig.getGraphApiVersion()}`;
+  const proof = facebookPageService.appSecretProof(token);
 
   const candidateIds = [];
-  if (rawPostId.includes('_')) {
+  if (rawPostId.includes('_') || !pageId) {
     candidateIds.push(rawPostId);
   } else {
     candidateIds.push(`${pageId}_${rawPostId}`);
@@ -42,7 +56,8 @@ async function fetchFBInsights(rawPostId) {
       const { data } = await axios.get(url, {
         params: {
           fields: 'reactions.summary(total_count),comments.summary(total_count).limit(50){comment_count},shares',
-          access_token: token
+          access_token: token,
+          ...(proof ? { appsecret_proof: proof } : {})
         },
         timeout: 10000
       });
@@ -65,17 +80,15 @@ async function fetchFBInsights(rawPostId) {
       };
     } catch (err) {
       const errMsg = err.response?.data?.error?.message || err.message;
-      logger.debug(`[Facebook Insights] Attempt for ID ${targetId} returned: ${errMsg}`);
+      logger.debug(`[Facebook Insights] Attempt for ID ${targetId} returned: ${logger.mask(errMsg)}`);
     }
   }
 
-  return { reactionsCount: 0, likesCount: 0, commentsCount: 0, repliesCount: 0, sharesCount: 0 };
+  return EMPTY_INSIGHTS;
 }
 
 exports.savePost = asyncHandler(async (req, res) => {
   const {
-    userId = '',
-    userEmail,
     productName,
     category = '',
     productDetails = '',
@@ -87,11 +100,14 @@ exports.savePost = asyncHandler(async (req, res) => {
     photocardUrl = '',
     imageUrl = '',
     facebookPostId = '',
+    facebookPageId = '',
     metadata = {}
   } = req.body;
 
+  const userId = req.user._id.toString();
+
   const resolvedCaption = generatedCaption || caption;
-  const resolvedEmail = userEmail || req.user?.email || 'moufik241-35-391@diu.edu.bd';
+  const resolvedEmail = req.user.email;
   const resolvedPhotoUrl = photocardUrl || imageUrl;
   const resolvedDetails = productDetails || details;
 
@@ -113,11 +129,11 @@ exports.savePost = asyncHandler(async (req, res) => {
 
   let existingPost = null;
   if (resolvedPhotoUrl) {
-    existingPost = await Post.findOne({ photocardUrl: resolvedPhotoUrl });
+    existingPost = await Post.findOne({ ...ownerFilter(req.user), photocardUrl: resolvedPhotoUrl });
   }
   if (!existingPost && productName) {
     existingPost = await Post.findOne({
-      userEmail: resolvedEmail.trim(),
+      ...ownerFilter(req.user),
       productName: productName.trim(),
       createdAt: { $gte: new Date(Date.now() - 30000) }
     });
@@ -131,7 +147,8 @@ exports.savePost = asyncHandler(async (req, res) => {
     if (discount) existingPost.discount = discount;
     if (resolvedDetails) existingPost.productDetails = resolvedDetails.trim();
     if (facebookPostId) existingPost.facebookPostId = facebookPostId;
-    if (userId) existingPost.userId = userId;
+    if (facebookPageId) existingPost.facebookPageId = facebookPageId;
+    existingPost.userId = userId;
     await existingPost.save();
 
     return successResponse(res, {
@@ -143,7 +160,7 @@ exports.savePost = asyncHandler(async (req, res) => {
   }
 
   const newPost = await Post.create({
-    userId: userId || '',
+    userId,
     userEmail: resolvedEmail.trim(),
     productName: productName.trim(),
     category: category || '',
@@ -153,6 +170,7 @@ exports.savePost = asyncHandler(async (req, res) => {
     generatedCaption: resolvedCaption.trim(),
     photocardUrl: resolvedPhotoUrl || '',
     facebookPostId: facebookPostId || '',
+    facebookPageId: facebookPageId || '',
     reactionsCount: 0,
     likesCount: 0,
     commentsCount: 0,
@@ -170,76 +188,7 @@ exports.savePost = asyncHandler(async (req, res) => {
 });
 
 exports.getHistory = asyncHandler(async (req, res) => {
-  const userEmail = req.query.userEmail || req.headers['x-user-email'] || req.user?.email;
-
-  let query = {};
-  if (userEmail && userEmail.trim()) {
-    query.userEmail = { $regex: new RegExp(`^${userEmail.trim()}$`, 'i') };
-  }
-
-  let posts = await Post.find(query).sort({ createdAt: -1 }).lean();
-
-  if (userEmail && posts.length === 0) {
-    posts = await Post.find({}).sort({ createdAt: -1 }).limit(30).lean();
-  }
-
-  const publishedMarketing = await MarketingContent.find({
-    status: 'published',
-    facebookPostId: { $ne: null }
-  }).sort({ createdAt: -1 }).limit(50).lean();
-
-  if (publishedMarketing.length > 0) {
-    const fbMap = new Map();
-    publishedMarketing.forEach((m) => {
-      if (m.imageUrl && m.facebookPostId) {
-        fbMap.set(m.imageUrl, m.facebookPostId);
-      }
-    });
-
-    for (const post of posts) {
-      if (!post.facebookPostId) {
-        let matchedFbId = null;
-        if (post.photocardUrl && fbMap.has(post.photocardUrl)) {
-          matchedFbId = fbMap.get(post.photocardUrl);
-        } else if (post.productName) {
-          const match = publishedMarketing.find((m) =>
-            m.caption && m.caption.toLowerCase().includes(post.productName.toLowerCase())
-          );
-          if (match) matchedFbId = match.facebookPostId;
-        }
-
-        if (matchedFbId) {
-          post.facebookPostId = matchedFbId;
-          Post.updateOne({ _id: post._id }, { $set: { facebookPostId: matchedFbId } }).catch(() => {});
-        }
-      }
-    }
-  }
-
-  if (posts.length === 0) {
-    const existingCards = await Photocard.find({}).sort({ createdAt: -1 }).limit(20).lean();
-    if (existingCards.length > 0) {
-      posts = existingCards.map((c) => ({
-        _id: c._id,
-        userId: '',
-        userEmail: userEmail || 'moufik241-35-391@diu.edu.bd',
-        productName: c.productName,
-        category: c.category || '',
-        productDetails: c.features ? c.features.join(', ') : '',
-        price: c.price,
-        discount: c.discount,
-        generatedCaption: c.marketingHeadline || `🔥 Hot Deal on ${c.productName}! ${c.discount || 'Special offer'}. Order now!`,
-        photocardUrl: c.finalImageUrl,
-        facebookPostId: '',
-        reactionsCount: 0,
-        likesCount: 0,
-        commentsCount: 0,
-        repliesCount: 0,
-        sharesCount: 0,
-        createdAt: c.createdAt || c.generationDate || new Date()
-      }));
-    }
-  }
+  const posts = await Post.find(ownerFilter(req.user)).sort({ createdAt: -1 }).lean();
 
   return successResponse(res, {
     statusCode: 200,
@@ -250,24 +199,7 @@ exports.getHistory = asyncHandler(async (req, res) => {
 });
 
 exports.getCount = asyncHandler(async (req, res) => {
-  const userEmail = req.query.userEmail || req.headers['x-user-email'] || req.user?.email;
-
-  let query = {};
-  if (userEmail && userEmail.trim()) {
-    query.userEmail = { $regex: new RegExp(`^${userEmail.trim()}$`, 'i') };
-  }
-
-  let count = await Post.countDocuments(query);
-
-  if (count === 0) {
-    const totalAll = await Post.countDocuments({});
-    if (totalAll > 0) {
-      count = totalAll;
-    } else {
-      const photocardCount = await Photocard.countDocuments({});
-      count = photocardCount;
-    }
-  }
+  const count = await Post.countDocuments(ownerFilter(req.user));
 
   return successResponse(res, {
     statusCode: 200,
@@ -281,10 +213,10 @@ exports.syncInsights = asyncHandler(async (req, res) => {
 
   let post = null;
   if (postId && postId.match(/^[0-9a-fA-F]{24}$/)) {
-    post = await Post.findById(postId);
+    post = await Post.findOne({ ...ownerFilter(req.user), _id: postId });
   }
   if (!post && postId) {
-    post = await Post.findOne({ facebookPostId: postId });
+    post = await Post.findOne({ ...ownerFilter(req.user), facebookPostId: postId });
   }
 
   if (!post) {
@@ -297,6 +229,7 @@ exports.syncInsights = asyncHandler(async (req, res) => {
 
   if (!post.facebookPostId) {
     const matchingContent = await MarketingContent.findOne({
+      user: req.user._id,
       status: 'published',
       facebookPostId: { $ne: null },
       $or: [
@@ -307,6 +240,7 @@ exports.syncInsights = asyncHandler(async (req, res) => {
 
     if (matchingContent && matchingContent.facebookPostId) {
       post.facebookPostId = matchingContent.facebookPostId;
+      if (matchingContent.facebookPageId) post.facebookPageId = matchingContent.facebookPageId;
     }
   }
 
@@ -318,7 +252,7 @@ exports.syncInsights = asyncHandler(async (req, res) => {
     });
   }
 
-  const insights = await fetchFBInsights(post.facebookPostId);
+  const insights = await fetchFBInsights(post.facebookPostId, await resolveInsightsTarget(req.user, post));
   const syncedAt = new Date().toISOString();
 
   post.reactionsCount = insights.reactionsCount;

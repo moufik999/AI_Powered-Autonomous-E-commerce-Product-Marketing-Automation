@@ -5,12 +5,35 @@
 import { request } from './api';
 
 export const facebookService = {
-  // Publish post to Facebook Page
-  publishPost: async ({ caption, imageUrl = null, platform = 'Facebook' }) => {
+  // Publish post to the logged-in user's selected Facebook Page
+  publishPost: async ({ caption, imageUrl = null, platform = 'Facebook', pageId = null }) => {
     return request('/facebook/publish', {
       method: 'POST',
-      body: JSON.stringify({ caption, imageUrl, platform })
+      body: JSON.stringify({ caption, imageUrl, platform, ...(pageId ? { pageId } : {}) })
     });
+  },
+
+  // List the user's connected Facebook Pages (no tokens)
+  getPages: async () => {
+    return request('/facebook/pages', { method: 'GET' });
+  },
+
+  // Re-fetch Pages from Facebook (/me/accounts)
+  refreshPages: async () => {
+    return request('/facebook/pages/refresh', { method: 'POST' });
+  },
+
+  // Choose which Page automated posts go to
+  selectPage: async (pageId) => {
+    return request('/facebook/pages/selected', {
+      method: 'PUT',
+      body: JSON.stringify({ pageId })
+    });
+  },
+
+  // Remove stored Facebook tokens/pages from the account
+  disconnect: async () => {
+    return request('/facebook/connection', { method: 'DELETE' });
   },
 
   // Check Facebook Page connection status

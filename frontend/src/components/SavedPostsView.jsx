@@ -1,9 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { postService } from '../services/postService';
+import { useAuth } from '../context/AuthContext';
 
 export default function SavedPostsView({ userEmail, onNavigateToGenerator }) {
   const navigate = useNavigate();
+  const { facebookPages } = useAuth();
+  const pageNameFor = (pageId) =>
+    (facebookPages || []).find((p) => p.pageId === pageId)?.name || (pageId ? `Page ${pageId}` : 'Not published');
   const goToGen = onNavigateToGenerator || (() => navigate('/generate'));
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -347,7 +351,7 @@ export default function SavedPostsView({ userEmail, onNavigateToGenerator }) {
                             <span className="text-amber-400/80 italic">Unpublished / Local Draft</span>
                           )}
                         </div>
-                        <span className="text-slate-500">Page: Amar bazar</span>
+                        <span className="text-slate-500">Page: {pageNameFor(post.facebookPageId)}</span>
                       </div>
                     </div>
                   </div>

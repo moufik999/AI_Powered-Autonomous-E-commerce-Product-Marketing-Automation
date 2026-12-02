@@ -1,6 +1,52 @@
 
 import React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+
+/**
+ * Compact profile chip (synced Facebook name + avatar) shown at the top of the menu.
+ */
+function MenuUserChip({ onClick }) {
+  const { user, selectedPage } = useAuth();
+  const [imgError, setImgError] = React.useState(false);
+  if (!user) return null;
+
+  const name = user.name || (user.email ? user.email.split('@')[0] : 'Merchant');
+  const initials = name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0])
+    .join('')
+    .toUpperCase();
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="w-full flex items-center gap-3 px-3 py-3 mb-1 rounded-xl text-left bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.06] dark:border-white/10 hover:bg-black/[0.07] dark:hover:bg-white/10 transition"
+    >
+      {user.avatar && !imgError ? (
+        <img
+          src={user.avatar}
+          alt=""
+          onError={() => setImgError(true)}
+          className="w-10 h-10 rounded-full object-cover border border-white/20 shrink-0"
+        />
+      ) : (
+        <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-cyan-500 via-blue-600 to-indigo-600 flex items-center justify-center text-white text-sm font-bold shrink-0">
+          {initials || 'M'}
+        </div>
+      )}
+      <div className="min-w-0">
+        <div className="text-sm font-bold text-gray-900 dark:text-white truncate">{name}</div>
+        <div className="text-[11px] text-gray-600 dark:text-gray-400 truncate">
+          {selectedPage ? `📄 ${selectedPage.name}` : user.facebookId ? 'No Page selected' : user.email}
+        </div>
+      </div>
+    </button>
+  );
+}
 
 export const DEFAULT_MENU_ITEMS = [
   {
@@ -137,6 +183,9 @@ export default function HamburgerMenu({
 
       {/* Primary Menu Items — grouped at the top of the sidebar */}
       <ul className="flex flex-col gap-2.5 relative z-[3] list-none m-0 p-1 overflow-y-auto">
+        <li className="w-full">
+          <MenuUserChip onClick={() => { navigate('/profile'); if (onClose) onClose(); }} />
+        </li>
         {primaryItems.map((item) => (
           <li key={item.id} className="w-full">
             {renderMenuButton(item)}

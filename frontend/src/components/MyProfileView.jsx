@@ -1,11 +1,13 @@
 /**
  * OmniMarket AI - My Profile View
- * Displays exclusively the active login session information without any personal or developer details.
+ * Shows the logged-in user's synced profile (Facebook name, avatar, Facebook User ID)
+ * and their connected Facebook Pages with Page selection.
  */
 
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import FacebookPagesPanel from './FacebookPagesPanel';
 
 const getInitials = (name, email) => {
   const source = (name || email || 'M').trim();
@@ -18,7 +20,7 @@ const getInitials = (name, email) => {
 
 export default function MyProfileView({ userEmail, role = 'Merchant', onSignOut }) {
   const navigate = useNavigate();
-  const { logout, user, refreshProfile } = useAuth();
+  const { logout, user, refreshProfile, selectedPage } = useAuth();
   const [avatarLoadError, setAvatarLoadError] = useState(false);
 
   useEffect(() => {
@@ -159,12 +161,22 @@ export default function MyProfileView({ userEmail, role = 'Merchant', onSignOut 
             <span className="text-[10px] font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wider block">
               Connected Page
             </span>
-            <span className="font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-500" />
-              Amar bazar (Live)
-            </span>
+            {selectedPage ? (
+              <span className="font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                {selectedPage.name}
+              </span>
+            ) : (
+              <span className="font-semibold text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-amber-500" />
+                No Page selected
+              </span>
+            )}
           </div>
         </div>
+
+        {/* Facebook Pages: load & select the Page used for automated posting */}
+        <FacebookPagesPanel />
 
         {/* Sign Out Action */}
         <div className="pt-4 border-t border-gray-200 dark:border-white/10 flex items-center justify-between">

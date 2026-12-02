@@ -6,13 +6,52 @@
 require('dotenv').config();
 const jwt = require('jsonwebtoken');
 const axios = require('axios');
+const crypto = require('crypto');
 const User = require('../models/User');
 const facebookConfig = require('../config/facebook');
+const facebookPageService = require('./facebookPageService');
+const { encrypt } = require('../utils/tokenCrypto');
+const logger = require('../utils/logger');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'super_secret_jwt_random_key_min_64_characters_long_for_security';
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '24h';
 
-const FACEBOOK_OAUTH_SCOPES = ['public_profile'];
+// Permissions needed to log in and publish to the user's Pages.
+// pages_* permissions need Advanced Access via Meta App Review for non-tester users.
+const DEFAULT_FACEBOOK_OAUTH_SCOPES = [
+  'public_profile',
+  'email',
+  'pages_show_list',
+  'pages_manage_posts',
+  'pages_read_engagement'
+];
+
+const getFacebookScopes = () => {
+  const fromEnv = (process.env.FB_OAUTH_SCOPES || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return fromEnv.length ? fromEnv : DEFAULT_FACEBOOK_OAUTH_SCOPES;
+};
+
+const ALLOWED_RETURN_PATHS = ['/login', '/register', '/oauth-callback'];
+
+/**
+ * Public, token-free user shape returned to the frontend
+ */
+const toPublicUser = (user) => ({
+  id: user._id,
+  _id: user._id,
+  email: user.email,
+  role: user.role,
+  name: user.name || '',
+  avatar: user.avatar || '',
+  authProvider: user.authProvider || 'local',
+  facebookId: user.facebookId || '',
+  facebookConnected: Boolean(user.facebookId),
+  selectedFacebookPageId: user.selectedFacebookPageId || null
+});
+
 
 class AuthService {
   /**
@@ -56,7 +95,7 @@ class AuthService {
         return fallbackUrl;
       }
 
-      const safePath = parsed.pathname === '/register' ? '/register' : '/login';
+      const safePath = ALLOWED_RETURN_PATHS.includes(parsed.pathname) ? parsed.pathname : '/login';
       return `${parsed.origin}${safePath}`;
     } catch {
       return fallbackUrl;
@@ -66,13 +105,38 @@ class AuthService {
   /**
    * Sign short-lived stateless OAuth state token
    */
-  buildOAuthState({ provider, returnTo }) {
+  buildOAuthState({ provider, returnTo, linkUserId = null }) {
     const safeReturnTo = this.sanitizeReturnUrl(returnTo);
     return jwt.sign(
-      { type: 'oauth_state', provider, returnTo: safeReturnTo },
+      {
+        type: 'oauth_state',
+        provider,
+        returnTo: safeReturnTo,
+        ...(linkUserId ? { linkUserId: String(linkUserId) } : {}),
+        nonce: crypto.randomBytes(8).toString('hex')
+      },
       JWT_SECRET,
       { expiresIn: '10m' }
     );
+  }
+
+  /**
+   * Decode OAuth state. Returns { valid, returnTo, linkUserId }.
+   */
+  decodeOAuthState(stateToken, expectedProvider) {
+    try {
+      const decoded = jwt.verify(stateToken, JWT_SECRET);
+      if (decoded.type !== 'oauth_state' || decoded.provider !== expectedProvider) {
+        return { valid: false, returnTo: this.sanitizeReturnUrl(null), linkUserId: null };
+      }
+      return {
+        valid: true,
+        returnTo: this.sanitizeReturnUrl(decoded.returnTo),
+        linkUserId: decoded.linkUserId || null
+      };
+    } catch {
+      return { valid: false, returnTo: this.sanitizeReturnUrl(null), linkUserId: null };
+    }
   }
 
   /**
@@ -96,18 +160,24 @@ class AuthService {
   /**
    * Sign short-lived one-time OAuth exchange code
    */
-  signOAuthExchangeCode(user, provider) {
+  async signOAuthExchangeCode(user, provider, extra = {}) {
+    const nonce = crypto.randomBytes(16).toString('hex');
+    await User.updateOne({ _id: user._id }, { $set: { oauthExchangeNonce: nonce } });
     return jwt.sign(
-      { type: 'oauth_exchange', userId: user._id.toString(), provider },
+      { type: 'oauth_exchange', userId: user._id.toString(), provider, nonce, ...extra },
       JWT_SECRET,
       { expiresIn: '2m' }
     );
   }
 
   /**
-   * Build Facebook OAuth dialog URL requesting page management permissions
+   * Build the Facebook Login dialog URL (Graph API OAuth) requesting Page permissions.
+   * @param {Object} params
+   * @param {string} params.callbackUrl - backend redirect_uri (must be whitelisted in the Meta app)
+   * @param {string} [params.returnTo] - frontend URL to return to (allow-listed)
+   * @param {string} [params.linkUserId] - when set, link Facebook to this existing account
    */
-  getFacebookAuthUrl({ callbackUrl, returnTo }) {
+  getFacebookAuthUrl({ callbackUrl, returnTo, linkUserId = null }) {
     const clientId = (process.env.FB_APP_ID || '').trim();
     const clientSecret = (process.env.FB_APP_SECRET || '').trim();
 
@@ -119,111 +189,96 @@ class AuthService {
       throw error;
     }
 
-    const state = this.buildOAuthState({ provider: 'facebook', returnTo });
+    const state = this.buildOAuthState({ provider: 'facebook', returnTo, linkUserId });
     const params = new URLSearchParams({
       client_id: clientId,
       redirect_uri: callbackUrl,
-      scope: FACEBOOK_OAUTH_SCOPES.join(','),
       response_type: 'code',
       state
     });
+
+    // "Facebook Login for Business" apps use a configuration id instead of a scope list
+    const configId = (process.env.FB_LOGIN_CONFIG_ID || '').trim();
+    if (configId) {
+      params.set('config_id', configId);
+    } else {
+      params.set('scope', getFacebookScopes().join(','));
+      // Re-prompt for permissions the user previously declined (e.g. page access)
+      params.set('auth_type', 'rerequest');
+    }
 
     return `https://www.facebook.com/${facebookConfig.getGraphApiVersion()}/dialog/oauth?${params.toString()}`;
   }
 
   /**
-   * Handle Facebook OAuth callback: exchange code, fetch profile & managed pages
+   * Handle Facebook OAuth callback:
+   *  1. exchange code -> long-lived User Access Token
+   *  2. sync profile (name, avatar, Facebook user id)
+   *  3. fetch all managed Pages (/me/accounts) with their Page Access Tokens
+   *  4. upsert/link the user with encrypted tokens
+   * @returns {Promise<string>} one-time exchange code for the frontend
    */
-  async handleFacebookCallback({ code, callbackUrl }) {
-    const clientId = (process.env.FB_APP_ID || '').trim();
-    const clientSecret = (process.env.FB_APP_SECRET || '').trim();
-
-    if (!clientId || !clientSecret) {
-      const error = new Error('Facebook OAuth credentials are not configured on the server.');
-      error.statusCode = 503;
-      throw error;
-    }
-
-    const baseUrl = facebookConfig.getBaseUrl();
-    const version = facebookConfig.getGraphApiVersion();
-
-    const tokenRes = await axios.get(`${baseUrl}/${version}/oauth/access_token`, {
-      params: {
-        client_id: clientId,
-        client_secret: clientSecret,
-        redirect_uri: callbackUrl,
-        code
-      }
+  async handleFacebookCallback({ code, callbackUrl, linkUserId = null }) {
+    const { accessToken: userAccessToken, expiresAt } = await facebookPageService.exchangeCodeForUserToken({
+      code,
+      redirectUri: callbackUrl
     });
 
-    const userAccessToken = tokenRes.data?.access_token;
-    if (!userAccessToken) {
-      const error = new Error('Failed to obtain Facebook access token.');
-      error.statusCode = 401;
-      throw error;
-    }
-
-    const [profileRes, pagesRes] = await Promise.all([
-      axios.get(`${baseUrl}/${version}/me`, {
-        params: {
-          fields: 'id,name,email,picture.type(large)',
-          access_token: userAccessToken
-        }
+    const [profile, pages, grantedScopes] = await Promise.all([
+      facebookPageService.fetchProfile(userAccessToken),
+      facebookPageService.fetchManagedPages(userAccessToken).catch((err) => {
+        logger.warn(`Could not fetch Facebook Pages during login: ${err.message}`);
+        return [];
       }),
-      axios
-        .get(`${baseUrl}/${version}/me/accounts`, {
-          params: {
-            fields: 'id,name,category,access_token,tasks',
-            access_token: userAccessToken
-          }
-        })
-        .catch(() => ({ data: { data: [] } }))
+      facebookPageService.fetchGrantedScopes(userAccessToken)
     ]);
 
-    const fbProfile = profileRes.data;
-    if (!fbProfile?.id) {
-      const error = new Error('Failed to fetch Facebook user profile.');
-      error.statusCode = 401;
-      throw error;
+    const fbEmail = (profile.email || '').toLowerCase();
+    const placeholderEmail = `fb_${profile.id}@facebook.omnimarket.local`;
+
+    let user = null;
+    if (linkUserId) {
+      // "Connect Facebook" from an existing (e.g. email/password) account
+      user = await User.findById(linkUserId);
+      if (!user) {
+        const error = new Error('Your session expired. Please sign in again before connecting Facebook.');
+        error.statusCode = 401;
+        throw error;
+      }
+      const owner = await User.findOne({ facebookId: profile.id, _id: { $ne: user._id } });
+      if (owner) {
+        const error = new Error('This Facebook account is already linked to another OmniMarket account.');
+        error.statusCode = 409;
+        throw error;
+      }
+    } else {
+      user = await User.findOne({ facebookId: profile.id });
+      if (!user && fbEmail) {
+        // Facebook only returns verified emails, so it is safe to link to an existing account
+        user = await User.findOne({ email: fbEmail });
+      }
     }
 
-    const pages = Array.isArray(pagesRes.data?.data)
-      ? pagesRes.data.data.map((p) => ({
-          pageId: p.id,
-          name: p.name,
-          category: p.category || '',
-          accessToken: p.access_token || '',
-          tasks: Array.isArray(p.tasks) ? p.tasks : []
-        }))
-      : [];
-
-    const normalizedEmail = (fbProfile.email || `fb_${fbProfile.id}@facebook.omnimarket.local`).toLowerCase();
-    const avatarUrl = fbProfile.picture?.data?.url || '';
-
-    let user = await User.findOne({
-      $or: [{ facebookId: fbProfile.id }, { email: normalizedEmail }]
-    });
-
-    if (user) {
-      user.facebookId = fbProfile.id;
-      user.facebookUserAccessToken = userAccessToken;
-      user.facebookPages = pages;
-      if (!user.name && fbProfile.name) user.name = fbProfile.name;
-      if (!user.avatar && avatarUrl) user.avatar = avatarUrl;
-      await user.save();
-    } else {
-      user = await User.create({
-        email: normalizedEmail,
-        name: fbProfile.name || '',
-        avatar: avatarUrl,
-        authProvider: 'facebook',
-        facebookId: fbProfile.id,
-        facebookUserAccessToken: userAccessToken,
-        facebookPages: pages
+    if (!user) {
+      user = new User({
+        email: fbEmail || placeholderEmail,
+        authProvider: 'facebook'
       });
     }
 
-    return this.signOAuthExchangeCode(user, 'facebook');
+    user.facebookId = profile.id;
+    if (profile.name) user.name = profile.name;
+    if (profile.avatar) user.avatar = profile.avatar;
+    user.facebookUserAccessToken = encrypt(userAccessToken);
+    user.facebookTokenExpiresAt = expiresAt;
+    user.facebookGrantedScopes = grantedScopes;
+    user.facebookConnectedAt = new Date();
+    facebookPageService.applyPages(user, pages);
+    await user.save();
+
+    logger.info(`✓ Facebook ${linkUserId ? 'account linked' : 'login'} for user ${user._id} (${pages.length} page(s))`);
+
+    return this.signOAuthExchangeCode(user, 'facebook', linkUserId ? { mode: 'link' } : {});
   }
 
   /**
@@ -343,39 +398,32 @@ class AuthService {
       throw error;
     }
 
-    if (decoded.type !== 'oauth_exchange' || !decoded.userId) {
+    if (decoded.type !== 'oauth_exchange' || !decoded.userId || !decoded.nonce) {
       const error = new Error('Invalid OAuth exchange token.');
       error.statusCode = 401;
       throw error;
     }
 
-    const user = await User.findById(decoded.userId);
+    // One-time use: atomically consume the nonce bound to this exchange code
+    const user = await User.findOneAndUpdate(
+      { _id: decoded.userId, oauthExchangeNonce: decoded.nonce },
+      { $unset: { oauthExchangeNonce: 1 } },
+      { new: true }
+    );
     if (!user) {
-      const error = new Error('User account not found.');
-      error.statusCode = 404;
+      const error = new Error('This sign-in link was already used or has expired. Please sign in again.');
+      error.statusCode = 401;
       throw error;
     }
 
     const token = this.signToken(user);
-    const facebookPages = (user.facebookPages || []).map((p) => ({
-      pageId: p.pageId,
-      name: p.name,
-      category: p.category,
-      tasks: p.tasks || []
-    }));
 
     return {
       token,
       provider: decoded.provider,
-      facebookPages,
-      user: {
-        id: user._id,
-        email: user.email,
-        role: user.role,
-        name: user.name || '',
-        avatar: user.avatar || '',
-        authProvider: user.authProvider
-      }
+      mode: decoded.mode || 'login',
+      facebookPages: user.getPublicFacebookPages(),
+      user: toPublicUser(user)
     };
   }
 
@@ -412,11 +460,7 @@ class AuthService {
 
     return {
       token,
-      user: {
-        id: newUser._id,
-        email: newUser.email,
-        role: newUser.role
-      }
+      user: toPublicUser(newUser)
     };
   }
 
@@ -448,11 +492,7 @@ class AuthService {
 
     return {
       token,
-      user: {
-        id: user._id,
-        email: user.email,
-        role: user.role
-      }
+      user: toPublicUser(user)
     };
   }
 
@@ -461,101 +501,6 @@ class AuthService {
    */
   getClientUrl() {
     return (process.env.CLIENT_URL || 'http://localhost:3000').trim().replace(/\/+$/, '');
-  }
-
-  /**
-   * Build Facebook OAuth consent dialog URL
-   */
-  getFacebookOAuthDialogUrl(callbackUrl) {
-    const clientId = (process.env.FB_APP_ID || '').trim();
-    const clientSecret = (process.env.FB_APP_SECRET || '').trim();
-
-    if (!clientId || !clientSecret || !callbackUrl) {
-      const error = new Error(
-        'Facebook OAuth is not configured yet. Please set FB_APP_ID, FB_APP_SECRET, and FB_CALLBACK_URL.'
-      );
-      error.statusCode = 503;
-      throw error;
-    }
-
-    return `https://www.facebook.com/v18.0/dialog/oauth?client_id=${encodeURIComponent(
-      clientId
-    )}&redirect_uri=${encodeURIComponent(callbackUrl)}&scope=${FACEBOOK_OAUTH_SCOPES.join(
-      ','
-    )}&response_type=code`;
-  }
-
-  /**
-   * Handle Facebook OAuth callback: exchange code, fetch profile, upsert user, return JWT
-   */
-  async authenticateWithFacebookCode({ code, callbackUrl }) {
-    const clientId = (process.env.FB_APP_ID || '').trim();
-    const clientSecret = (process.env.FB_APP_SECRET || '').trim();
-
-    if (!clientId || !clientSecret || !callbackUrl) {
-      const error = new Error('Facebook OAuth credentials are not configured on the server.');
-      error.statusCode = 503;
-      throw error;
-    }
-
-    const tokenRes = await axios.get('https://graph.facebook.com/v18.0/oauth/access_token', {
-      params: {
-        client_id: clientId,
-        client_secret: clientSecret,
-        redirect_uri: callbackUrl,
-        code
-      }
-    });
-
-    const userAccessToken = tokenRes.data?.access_token;
-    if (!userAccessToken) {
-      const error = new Error('Failed to obtain Facebook access token.');
-      error.statusCode = 401;
-      throw error;
-    }
-
-    const profileRes = await axios.get('https://graph.facebook.com/me', {
-      params: {
-        fields: 'id,name,email,picture.type(large)',
-        access_token: userAccessToken
-      }
-    });
-
-    const fbProfile = profileRes.data;
-    if (!fbProfile?.id) {
-      const error = new Error('Failed to fetch Facebook user profile.');
-      error.statusCode = 401;
-      throw error;
-    }
-
-    const normalizedEmail = (fbProfile.email || `${fbProfile.id}@facebook.local`).toLowerCase();
-    const avatarUrl = fbProfile.picture?.data?.url || '';
-
-    let user = await User.findOne({
-      $or: [{ facebookId: fbProfile.id }, { email: normalizedEmail }]
-    });
-
-    if (user) {
-      user.facebookId = fbProfile.id;
-      user.facebookUserAccessToken = userAccessToken;
-      user.authProvider = 'facebook';
-      if (fbProfile.name) user.name = fbProfile.name;
-      if (avatarUrl) user.avatar = avatarUrl;
-      if (!user.email) user.email = normalizedEmail;
-      await user.save();
-    } else {
-      user = await User.create({
-        email: normalizedEmail,
-        name: fbProfile.name || '',
-        avatar: avatarUrl,
-        authProvider: 'facebook',
-        facebookId: fbProfile.id,
-        facebookUserAccessToken: userAccessToken
-      });
-    }
-
-    const token = this.signToken(user);
-    return { token, user };
   }
 
   /**
@@ -569,14 +514,8 @@ class AuthService {
       throw error;
     }
     return {
-      id: user._id,
-      _id: user._id,
-      name: user.name || '',
-      email: user.email,
-      avatar: user.avatar || '',
-      facebookId: user.facebookId || '',
-      authProvider: user.authProvider || 'local',
-      role: user.role
+      ...toPublicUser(user),
+      facebookPages: user.getPublicFacebookPages()
     };
   }
 }

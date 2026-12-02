@@ -48,6 +48,10 @@ const postSchema = new mongoose.Schema(
       type: String,
       default: ''
     },
+    facebookPageId: {
+      type: String,
+      default: ''
+    },
     reactionsCount: {
       type: Number,
       default: 0

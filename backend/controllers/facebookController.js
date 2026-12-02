@@ -4,99 +4,83 @@
  * and Meta Graph API Webhook automation (verification, event ingestion, and auto-reply rules).
  */
 
-const facebookService = require('../services/facebookService');
+const facebookPageService = require('../services/facebookPageService');
+const publishService = require('../services/publishService');
 const autoReplyService = require('../services/autoReplyService');
 const facebookConfig = require('../config/facebook');
 const MarketingContent = require('../models/MarketingContent');
-const Post = require('../models/Post');
-const mongoose = require('mongoose');
 const { asyncHandler } = require('../middleware/errorMiddleware');
 const { successResponse } = require('../utils/apiResponse');
 const logger = require('../utils/logger');
 
-// Publish post (text or image) to Facebook Page
+// Publish post (text or image) to the logged-in user's selected Facebook Page
 exports.publish = asyncHandler(async (req, res) => {
-  const { caption, imageUrl = null, platform = 'Facebook' } = req.body;
+  const { caption, imageUrl = null, platform = 'Facebook', pageId = null } = req.body;
 
-  const result = await facebookService.publishPost({
-    caption,
-    imageUrl
-  });
-
-  if (mongoose.connection.readyState === 1 && result.postId) {
-    try {
-      await MarketingContent.create({
-        user: req.user?._id || null,
-        caption,
-        imageUrl,
-        platform,
-        status: 'published',
-        facebookPostId: result.postId,
-        publishedAt: new Date()
-      });
-
-      let updated = false;
-      if (imageUrl && !imageUrl.startsWith('data:image')) {
-        const updateRes = await Post.findOneAndUpdate(
-          { photocardUrl: imageUrl },
-          { $set: { facebookPostId: result.postId } },
-          { sort: { createdAt: -1 }, new: true }
-        );
-        if (updateRes) updated = true;
-      }
-
-      if (!updated && caption) {
-        const lines = caption.split('\n').map(l => l.trim()).filter(Boolean);
-        const firstLine = lines[0] || '';
-        const updateRes = await Post.findOneAndUpdate(
-          {
-            $or: [
-              { generatedCaption: { $regex: new RegExp(firstLine.substring(0, 30).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') } },
-              { createdAt: { $gte: new Date(Date.now() - 300000) } }
-            ]
-          },
-          { $set: { facebookPostId: result.postId } },
-          { sort: { createdAt: -1 }, new: true }
-        );
-        if (updateRes) updated = true;
-      }
-
-      if (!updated) {
-        await Post.findOneAndUpdate(
-          {},
-          { $set: { facebookPostId: result.postId } },
-          { sort: { createdAt: -1 } }
-        );
-      }
-    } catch (err) {
-      logger.debug('Could not persist published record:', err.message);
-    }
-  }
+  const result = await publishService.publishForUser(req.user, { caption, imageUrl, platform, pageId });
 
   return successResponse(res, {
     statusCode: 200,
     message: result.message,
     postId: result.postId,
+    pageId: result.pageId,
+    pageName: result.pageName,
     data: result.data
   });
 });
 
-// Get Facebook Page connection status and verification
+// Connection status for the logged-in user's selected Page
 exports.getPageStatus = asyncHandler(async (req, res) => {
-  const status = await facebookService.getPageStatus();
+  const { connected, selectedPageId, pages } = await facebookPageService.getPagesForUser(req.user._id);
+  const selected = pages.find((p) => p.pageId === selectedPageId) || null;
 
   return successResponse(res, {
     statusCode: 200,
-    status
+    status: {
+      isConfigured: Boolean(selected),
+      facebookConnected: connected,
+      pageId: selected?.pageId || null,
+      pageName: selected?.name || null,
+      category: selected?.category || null,
+      pagesCount: pages.length,
+      apiVersion: facebookConfig.getGraphApiVersion(),
+      status: selected ? 'Connected' : connected ? 'No Page Selected' : 'Not Connected',
+      message: selected
+        ? `Publishing to "${selected.name}"`
+        : connected
+          ? 'Select a Facebook Page to publish to.'
+          : 'Continue with Facebook to connect your Pages.'
+    }
   });
+});
+
+// List the logged-in user's connected Facebook Pages (no tokens)
+exports.getPages = asyncHandler(async (req, res) => {
+  const data = await facebookPageService.getPagesForUser(req.user._id);
+  return successResponse(res, { statusCode: 200, ...data });
+});
+
+// Re-fetch pages from Graph API (/me/accounts) with the stored user token
+exports.refreshPages = asyncHandler(async (req, res) => {
+  const data = await facebookPageService.syncPagesForUser(req.user._id);
+  return successResponse(res, { statusCode: 200, message: 'Facebook Pages refreshed.', ...data });
+});
+
+// Select which Page automated posts are published to
+exports.selectPage = asyncHandler(async (req, res) => {
+  const data = await facebookPageService.selectPage(req.user._id, req.body.pageId);
+  return successResponse(res, { statusCode: 200, message: 'Facebook Page selected.', ...data });
+});
+
+// Remove stored Facebook tokens and pages from the account
+exports.disconnect = asyncHandler(async (req, res) => {
+  const data = await facebookPageService.disconnect(req.user._id);
+  return successResponse(res, { statusCode: 200, message: 'Facebook disconnected.', ...data });
 });
 
 // Get publishing history
 exports.getPublishedHistory = asyncHandler(async (req, res) => {
-  const filter = { platform: 'Facebook' };
-  if (req.user) {
-    filter.user = req.user._id;
-  }
+  const filter = { platform: 'Facebook', user: req.user._id };
 
   const history = await MarketingContent.find(filter)
     .sort({ createdAt: -1 })

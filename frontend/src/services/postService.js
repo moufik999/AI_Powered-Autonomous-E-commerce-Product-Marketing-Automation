@@ -12,6 +12,7 @@ export const postService = {
     generatedCaption,
     photocardUrl,
     facebookPostId,
+    facebookPageId,
     metadata
   }) => {
     return request('/posts', {
@@ -27,6 +28,7 @@ export const postService = {
         generatedCaption,
         photocardUrl,
         facebookPostId,
+        facebookPageId,
         metadata
       })
     });
