@@ -37,7 +37,8 @@ const getPageId = () => {
   if (match) {
     return match[0];
   }
-  return '1469331552924612';
+  // No hardcoded fallback page: every user publishes to their own selected Page
+  return '';
 };
 
 const getAccessToken = () => {

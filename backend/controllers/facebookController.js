@@ -4,6 +4,8 @@
  * and Meta Graph API Webhook automation (verification, event ingestion, and auto-reply rules).
  */
 
+const crypto = require('crypto');
+const connectDB = require('../config/db');
 const facebookPageService = require('../services/facebookPageService');
 const publishService = require('../services/publishService');
 const autoReplyService = require('../services/autoReplyService');
@@ -122,79 +124,109 @@ exports.verifyWebhook = (req, res) => {
 };
 
 /**
- * Meta Graph API Webhook POST Event Ingestion Endpoint
- * Ingests incoming events (entry.messaging for inbox, entry.changes for feed/comments)
+ * Verify Meta's X-Hub-Signature-256 header (HMAC-SHA256 of the raw body with the App Secret).
+ * Skipped only when FB_APP_SECRET is not configured (local development).
  */
-exports.handleWebhook = asyncHandler(async (req, res) => {
-  console.log(JSON.stringify(req.body, null, 2));
+const isValidWebhookSignature = (req) => {
+  const appSecret = (process.env.FB_APP_SECRET || '').trim();
+  if (!appSecret) return true;
+  const header = req.get('x-hub-signature-256') || '';
+  if (!header.startsWith('sha256=') || !req.rawBody) return false;
+  const expected = crypto.createHmac('sha256', appSecret).update(req.rawBody).digest('hex');
+  const received = header.slice(7);
+  if (received.length !== expected.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(received, 'hex'), Buffer.from(expected, 'hex'));
+};
+
+/**
+ * Meta Graph API Webhook POST Event Ingestion Endpoint
+ * Handles feed (comments) and messages / messaging_postbacks for every connected Page.
+ */
+exports.handleWebhook = async (req, res) => {
+  if (!isValidWebhookSignature(req)) {
+    logger.warn('Meta webhook rejected: invalid X-Hub-Signature-256.');
+    return res.status(403).send('Invalid signature');
+  }
+
   const body = req.body;
-
-  if (body && body.object === 'page') {
-    logger.info(`Processing incoming Meta Webhook Page events (${body.entry ? body.entry.length : 0} entries)`);
-    
-    // Process incoming events with AutoReplyService
-    await autoReplyService.handleWebhookPayload(body);
-
-    // Meta strictly expects HTTP 200 OK
+  if (!body || body.object !== 'page') {
     return res.status(200).send('EVENT_RECEIVED');
   }
 
-  // Not a page event - acknowledge with 200 as Meta recommends
+  try {
+    await connectDB();
+  } catch (err) {
+    logger.warn(`Webhook: database unavailable (${err.message}); events cannot be matched to Pages.`);
+  }
+
+  try {
+    const result = await autoReplyService.handleWebhookPayload(body);
+    logger.info(`Meta webhook processed: ${result.entries} entries, ${result.actions.length} actions`);
+  } catch (err) {
+    // Always acknowledge with 200, otherwise Meta retries and may disable the subscription
+    logger.error(`Meta webhook processing error: ${err.message}`);
+  }
   return res.status(200).send('EVENT_RECEIVED');
-});
+};
+
+// Page whose auto-reply settings are requested: ?pageId / body.pageId, else the selected Page
+const resolveRulesPageId = (req) => {
+  const pageId = String(req.query.pageId || req.body?.pageId || req.user.selectedFacebookPageId || '').trim();
+  if (!pageId) {
+    const error = new Error('Connect Facebook and select a Page first.');
+    error.statusCode = 400;
+    error.code = 'NO_PAGE_SELECTED';
+    throw error;
+  }
+  return pageId;
+};
 
 /**
- * Get current Auto-Reply Rules and real-time execution statistics
+ * Auto-reply settings + stats for one of the user's Pages
  */
 exports.getAutoReplyRules = asyncHandler(async (req, res) => {
-  const data = await autoReplyService.getRules();
-
-  return successResponse(res, {
-    statusCode: 200,
-    ...data
-  });
+  const data = await autoReplyService.getRulesForUserPage(req.user._id, resolveRulesPageId(req));
+  return successResponse(res, { statusCode: 200, ...data });
 });
 
 /**
- * Update Auto-Reply Rules configuration (toggles and response text)
+ * Update toggles and texts for one of the user's Pages
  */
 exports.updateAutoReplyRules = asyncHandler(async (req, res) => {
-  const {
-    commentReplyEnabled,
-    inboxReplyEnabled,
-    commentReplyText,
-    inboxReplyText
-  } = req.body;
-
-  const result = await autoReplyService.updateRules({
-    commentReplyEnabled,
-    inboxReplyEnabled,
-    commentReplyText,
-    inboxReplyText
-  });
-
-  return successResponse(res, {
-    statusCode: 200,
-    message: result.message,
-    rules: result.rules
-  });
+  const result = await autoReplyService.updateRulesForUserPage(req.user._id, resolveRulesPageId(req), req.body || {});
+  return successResponse(res, { statusCode: 200, message: result.message, rules: result.rules });
 });
 
 /**
- * Simulate an incoming webhook event (Inbox or Comment) for live testing
+ * Preview what the automation would send (no Facebook call)
  */
 exports.testSimulateWebhook = asyncHandler(async (req, res) => {
-  const { type = 'comment', testMessage, senderName } = req.body;
-
-  const simulation = await autoReplyService.simulateWebhookEvent({
+  const { type = 'comment', testMessage, senderName } = req.body || {};
+  const simulation = await autoReplyService.simulateForUserPage(req.user._id, resolveRulesPageId(req), {
     type,
     testMessage,
     senderName
   });
-
   return successResponse(res, {
     statusCode: 200,
-    message: `Simulated ${type} event processed successfully.`,
+    message: `Simulated ${type} event.`,
     simulation
+  });
+});
+
+/**
+ * (Re)subscribe one of the user's Pages to the app's webhooks (feed, messages, postbacks)
+ */
+exports.subscribePage = asyncHandler(async (req, res) => {
+  const pageId = String(req.params.pageId || '');
+  await facebookPageService.assertUserOwnsPage(req.user._id, pageId);
+  const data = await facebookPageService.subscribeUserPages(req.user._id, pageId);
+  const page = data.pages.find((p) => p.pageId === pageId);
+  return successResponse(res, {
+    statusCode: 200,
+    message: page?.webhookSubscribed
+      ? 'Page subscribed to webhooks.'
+      : `Subscription failed: ${page?.webhookError || 'unknown error'}`,
+    ...data
   });
 });

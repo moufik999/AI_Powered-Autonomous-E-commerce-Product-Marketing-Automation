@@ -67,6 +67,9 @@ const userSchema = new mongoose.Schema(
         // Encrypted Page Access Token (AES-256-GCM)
         accessToken: { type: String, select: false },
         tasks: [{ type: String }],
+        // Webhook subscription (feed + messages) for auto replies
+        webhookSubscribed: { type: Boolean, default: false },
+        webhookError: { type: String, default: '' },
       },
     ],
     selectedFacebookPageId: {
@@ -114,6 +117,8 @@ userSchema.methods.getPublicFacebookPages = function () {
     picture: p.picture || '',
     tasks: p.tasks || [],
     canPost: !p.tasks || p.tasks.length === 0 || p.tasks.includes('CREATE_CONTENT'),
+    webhookSubscribed: Boolean(p.webhookSubscribed),
+    webhookError: p.webhookError || '',
     isSelected: p.pageId === this.selectedFacebookPageId,
   }));
 };

@@ -118,6 +118,7 @@ exports.generatePhotocard = asyncHandler(async (req, res) => {
   let photocardRecord = null;
   try {
     photocardRecord = await Photocard.create({
+      userId: req.user?._id?.toString() || '',
       productName: productName.trim(),
       category: detectedCategory,
       templateId: template.templateId,
@@ -242,7 +243,8 @@ exports.getTemplates = asyncHandler(async (req, res) => {
 
 // Get Photocard Generation History
 exports.getHistory = asyncHandler(async (req, res) => {
-  const history = await Photocard.find({})
+  // Each user only sees their own photocards
+  const history = await Photocard.find({ userId: req.user ? req.user._id.toString() : '__none__' })
     .sort({ createdAt: -1 })
     .limit(20)
     .lean();
