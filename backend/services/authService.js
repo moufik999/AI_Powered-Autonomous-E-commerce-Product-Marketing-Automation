@@ -18,11 +18,17 @@ const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '24h';
 
 // Permissions needed to log in and publish to the user's Pages.
 // pages_* permissions need Advanced Access via Meta App Review for non-tester users.
+// pages_manage_metadata  -> subscribe Pages to webhooks (/{page-id}/subscribed_apps)
+// pages_manage_engagement -> reply to comments
+// pages_messaging         -> private replies, welcome message, inbox replies
 const DEFAULT_FACEBOOK_OAUTH_SCOPES = [
   'public_profile',
   'pages_show_list',
   'pages_manage_posts',
-  'pages_read_engagement'
+  'pages_read_engagement',
+  'pages_manage_metadata',
+  'pages_manage_engagement',
+  'pages_messaging'
 ];
 
 const getFacebookScopes = () => {
@@ -274,6 +280,11 @@ class AuthService {
     user.facebookConnectedAt = new Date();
     facebookPageService.applyPages(user, pages);
     await user.save();
+
+    // Subscribe every connected Page to webhooks so auto replies work right away
+    await facebookPageService
+      .subscribeUserPages(user._id)
+      .catch((err) => logger.warn(`Page webhook subscription after login failed: ${err.message}`));
 
     logger.info(`✓ Facebook ${linkUserId ? 'account linked' : 'login'} for user ${user._id} (${pages.length} page(s))`);
 

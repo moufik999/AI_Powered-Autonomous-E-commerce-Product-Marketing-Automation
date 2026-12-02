@@ -1,481 +1,324 @@
 /**
- * OmniMarket AI - Auto Reply Service
- * Core business logic for Meta Graph API Webhook automation:
- * - Real-time parsing of incoming Facebook Page events (entry.messaging & entry.changes)
- * - Anti-loop protection (ignoring page echoes and self-comments)
- * - Idempotency & duplicate event deduplication
- * - Resilient database synchronization with in-memory caching fallback
+ * OmniMarket AI - Auto Reply Service (Multi-Tenant)
+ * Handles Meta Page webhooks for every connected Page, using that Page's own
+ * settings (AutoReplyRule) and its own Page Access Token:
+ *  - New comment on a Page post  -> public reply under the comment
+ *                                 -> private reply in Messenger to the commenter
+ *  - "Get Started" / first message in Messenger -> welcome message (once per person)
+ *  - Later Messenger messages    -> optional auto reply
+ * Anti-loop: ignores the Page's own comments and message echoes.
+ * Idempotent: each event key is stored once (WebhookEvent) so retries are not answered twice.
  */
 
 const mongoose = require('mongoose');
 const AutoReplyRule = require('../models/AutoReplyRule');
-const facebookService = require('./facebookService');
+const WebhookEvent = require('../models/WebhookEvent');
+const MessengerContact = require('../models/MessengerContact');
+const facebookPageService = require('./facebookPageService');
 const facebookConfig = require('../config/facebook');
 const logger = require('../utils/logger');
 
+const MAX_TEXT_LENGTH = 2000; // Messenger text limit
+const EDITABLE_FIELDS = {
+  booleans: ['commentReplyEnabled', 'privateReplyEnabled', 'welcomeMessageEnabled', 'inboxReplyEnabled'],
+  texts: ['commentReplyText', 'privateReplyText', 'welcomeMessageText', 'inboxReplyText']
+};
+
+const fillName = (text, name) => (text || '').replace(/\{name\}/g, name || '');
+
+const publicRule = (rule) => ({
+  pageId: rule.pageId,
+  commentReplyEnabled: rule.commentReplyEnabled,
+  commentReplyText: rule.commentReplyText,
+  privateReplyEnabled: rule.privateReplyEnabled,
+  privateReplyText: rule.privateReplyText,
+  welcomeMessageEnabled: rule.welcomeMessageEnabled,
+  welcomeMessageText: rule.welcomeMessageText,
+  inboxReplyEnabled: rule.inboxReplyEnabled,
+  inboxReplyText: rule.inboxReplyText,
+  stats: rule.stats || {}
+});
+
 class AutoReplyService {
   constructor() {
-    this._rulesCache = {
-      pageId: facebookConfig.getPageId(),
-      userEmail: 'moufik241-35-391@diu.edu.bd',
-      commentReplyEnabled: true,
-      inboxReplyEnabled: true,
-      commentReplyText: "Thank you for reaching out! We have received your comment and will assist you shortly. Explore our store for exclusive deals! 🛍️✨",
-      inboxReplyText: "Hello! Thanks for contacting OmniMarket. We're here to help you find the best products. How can we assist you today? 😊",
-      stats: {
-        commentRepliesSent: 0,
-        inboxRepliesSent: 0,
-        lastCommentReplyAt: null,
-        lastInboxReplyAt: null,
-        lastEventAt: null
-      }
-    };
-
-    // Deduplication caches with max size to avoid memory leaks
-    this._processedCommentIds = new Set();
-    this._processedMessageIds = new Set();
-    this._recentActivityLogs = [];
-
-    // Attempt initial hydration from DB if available
-    this._initFromDB();
+    // Fallback de-duplication when MongoDB is not connected
+    this._memoryKeys = new Set();
   }
 
-  async _initFromDB() {
-    try {
-      if (mongoose.connection.readyState === 1) {
-        const pageId = facebookConfig.getPageId();
-        const existing = await AutoReplyRule.findOne({ pageId }).lean();
-        if (existing) {
-          this._rulesCache = {
-            ...this._rulesCache,
-            ...existing,
-            stats: {
-              ...this._rulesCache.stats,
-              ...(existing.stats || {})
-            }
-          };
-          logger.info('AutoReplyService loaded active rules from database.');
-        }
-      }
-    } catch (err) {
-      logger.debug('AutoReplyService initial DB read notice:', err.message);
+  // ------------------------------------------------------------------
+  // Settings API (per user + page)
+  // ------------------------------------------------------------------
+
+  async _getOrCreateRule(pageId, userId) {
+    let rule = await AutoReplyRule.findOne({ pageId: String(pageId) });
+    if (!rule) {
+      rule = await AutoReplyRule.create({ pageId: String(pageId), user: userId || null });
+    } else if (userId && String(rule.user) !== String(userId)) {
+      rule.user = userId;
+      await rule.save();
     }
+    return rule;
   }
 
-  /**
-   * Log an activity item for live dashboard diagnostics
-   */
-  _logActivity(entry) {
-    const logItem = {
-      id: `${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-      timestamp: new Date(),
-      ...entry
-    };
-    this._recentActivityLogs.unshift(logItem);
-    if (this._recentActivityLogs.length > 30) {
-      this._recentActivityLogs.pop();
-    }
-  }
-
-  /**
-   * Get active Auto-Reply Rules and live stats
-   */
-  async getRules() {
-    const pageId = facebookConfig.getPageId();
-
-    if (mongoose.connection.readyState === 1) {
-      try {
-        let rule = await AutoReplyRule.findOne({ pageId });
-        if (!rule) {
-          rule = await AutoReplyRule.create({
-            pageId,
-            ...this._rulesCache
-          });
-        }
-        this._rulesCache = {
-          ...this._rulesCache,
-          pageId: rule.pageId,
-          commentReplyEnabled: rule.commentReplyEnabled,
-          inboxReplyEnabled: rule.inboxReplyEnabled,
-          commentReplyText: rule.commentReplyText,
-          inboxReplyText: rule.inboxReplyText,
-          stats: {
-            ...this._rulesCache.stats,
-            ...(rule.stats || {})
-          }
-        };
-      } catch (err) {
-        logger.debug('Could not read rules from DB, using cache:', err.message);
-      }
-    }
-
+  async getRulesForUserPage(userId, pageId) {
+    const page = await facebookPageService.assertUserOwnsPage(userId, pageId);
+    const rule = await this._getOrCreateRule(pageId, userId);
     return {
-      success: true,
-      rules: this._rulesCache,
+      rules: publicRule(rule),
+      page: {
+        pageId: page.pageId,
+        name: page.name,
+        webhookSubscribed: Boolean(page.webhookSubscribed),
+        webhookError: page.webhookError || ''
+      },
       diagnostics: {
-        pageId,
-        verifyToken: facebookConfig.getVerifyToken(),
-        webhookUrl: '/webhook',
         graphApiVersion: facebookConfig.getGraphApiVersion(),
-        isConfigured: facebookConfig.isFacebookConfigured(),
-        recentLogs: this._recentActivityLogs.slice(0, 10)
+        webhookPath: '/webhook'
       }
     };
   }
 
-  /**
-   * Update Auto-Reply Rules configuration
-   */
-  async updateRules(updates = {}) {
-    const pageId = facebookConfig.getPageId();
+  async updateRulesForUserPage(userId, pageId, updates = {}) {
+    await facebookPageService.assertUserOwnsPage(userId, pageId);
+    const rule = await this._getOrCreateRule(pageId, userId);
 
-    if (typeof updates.commentReplyEnabled === 'boolean') {
-      this._rulesCache.commentReplyEnabled = updates.commentReplyEnabled;
-    }
-    if (typeof updates.inboxReplyEnabled === 'boolean') {
-      this._rulesCache.inboxReplyEnabled = updates.inboxReplyEnabled;
-    }
-    if (typeof updates.commentReplyText === 'string') {
-      this._rulesCache.commentReplyText = updates.commentReplyText.trim();
-    }
-    if (typeof updates.inboxReplyText === 'string') {
-      this._rulesCache.inboxReplyText = updates.inboxReplyText.trim();
-    }
-
-    // Persist to MongoDB if connected
-    if (mongoose.connection.readyState === 1) {
-      try {
-        const updated = await AutoReplyRule.findOneAndUpdate(
-          { pageId },
-          {
-            $set: {
-              commentReplyEnabled: this._rulesCache.commentReplyEnabled,
-              inboxReplyEnabled: this._rulesCache.inboxReplyEnabled,
-              commentReplyText: this._rulesCache.commentReplyText,
-              inboxReplyText: this._rulesCache.inboxReplyText
-            }
-          },
-          { upsert: true, new: true }
-        );
-        if (updated && updated.stats) {
-          this._rulesCache.stats = {
-            ...this._rulesCache.stats,
-            ...updated.stats
-          };
+    EDITABLE_FIELDS.booleans.forEach((key) => {
+      if (typeof updates[key] === 'boolean') rule[key] = updates[key];
+    });
+    for (const key of EDITABLE_FIELDS.texts) {
+      if (typeof updates[key] === 'string') {
+        const text = updates[key].trim();
+        if (!text) {
+          const error = new Error('Reply messages cannot be empty.');
+          error.statusCode = 400;
+          throw error;
         }
-      } catch (err) {
-        logger.warn('Could not persist updated rules to MongoDB:', err.message);
+        if (text.length > MAX_TEXT_LENGTH) {
+          const error = new Error(`Messages must be at most ${MAX_TEXT_LENGTH} characters.`);
+          error.statusCode = 400;
+          throw error;
+        }
+        rule[key] = text;
       }
     }
 
-    logger.info('Auto-reply rules updated successfully.');
-    return {
-      success: true,
-      message: 'Auto-reply rules successfully updated.',
-      rules: this._rulesCache
-    };
+    await rule.save();
+    logger.info(`Auto-reply rules updated for Page ${pageId} by user ${userId}`);
+    return { message: 'Auto-reply settings saved.', rules: publicRule(rule) };
   }
 
   /**
-   * Increment execution stats in cache and DB
+   * Preview what would be sent, without calling Facebook.
    */
-  async _recordReplyStat(type) {
-    const now = new Date();
-    this._rulesCache.stats.lastEventAt = now;
+  async simulateForUserPage(userId, pageId, { type = 'comment', testMessage = '', senderName = 'Test Customer' } = {}) {
+    await facebookPageService.assertUserOwnsPage(userId, pageId);
+    const rule = await this._getOrCreateRule(pageId, userId);
 
     if (type === 'comment') {
-      this._rulesCache.stats.commentRepliesSent = (this._rulesCache.stats.commentRepliesSent || 0) + 1;
-      this._rulesCache.stats.lastCommentReplyAt = now;
-    } else if (type === 'inbox') {
-      this._rulesCache.stats.inboxRepliesSent = (this._rulesCache.stats.inboxRepliesSent || 0) + 1;
-      this._rulesCache.stats.lastInboxReplyAt = now;
+      return {
+        type,
+        input: { message: testMessage || 'Is this product available?', senderName },
+        publicReply: rule.commentReplyEnabled ? fillName(rule.commentReplyText, senderName) : null,
+        privateReply: rule.privateReplyEnabled ? fillName(rule.privateReplyText, senderName) : null
+      };
     }
+    if (type === 'welcome') {
+      return {
+        type,
+        input: { message: 'Get Started' },
+        welcomeMessage: rule.welcomeMessageEnabled ? rule.welcomeMessageText : null
+      };
+    }
+    return {
+      type: 'inbox',
+      input: { message: testMessage || 'Hi, I want to order.' },
+      inboxReply: rule.inboxReplyEnabled ? rule.inboxReplyText : null
+    };
+  }
 
+  // ------------------------------------------------------------------
+  // Webhook processing
+  // ------------------------------------------------------------------
+
+  /**
+   * Returns true the first time a key is seen (claims it), false for duplicates.
+   */
+  async _claim(key) {
     if (mongoose.connection.readyState === 1) {
       try {
-        const incField = type === 'comment' ? 'stats.commentRepliesSent' : 'stats.inboxRepliesSent';
-        const dateField = type === 'comment' ? 'stats.lastCommentReplyAt' : 'stats.lastInboxReplyAt';
-        await AutoReplyRule.updateOne(
-          { pageId: facebookConfig.getPageId() },
-          {
-            $inc: { [incField]: 1 },
-            $set: { [dateField]: now, 'stats.lastEventAt': now }
-          }
-        );
+        await WebhookEvent.create({ key });
+        return true;
       } catch (err) {
-        logger.debug('Could not update rule stats in DB:', err.message);
+        if (err.code === 11000) return false;
+        logger.debug(`Webhook dedupe store failed, using memory: ${err.message}`);
       }
+    }
+    if (this._memoryKeys.has(key)) return false;
+    this._memoryKeys.add(key);
+    if (this._memoryKeys.size > 5000) {
+      this._memoryKeys.delete(this._memoryKeys.values().next().value);
+    }
+    return true;
+  }
+
+  async _recordStat(pageId, field, errorMessage = null) {
+    const update = { $set: { 'stats.lastEventAt': new Date() } };
+    if (field) update.$inc = { [`stats.${field}`]: 1 };
+    if (errorMessage) update.$set['stats.lastError'] = String(errorMessage).slice(0, 300);
+    await AutoReplyRule.updateOne({ pageId }, update).catch(() => {});
+  }
+
+  async _send(path, token, body, pageId, statField) {
+    try {
+      const data = await facebookPageService.graphPost(path, token, body);
+      await this._recordStat(pageId, statField);
+      return { success: true, data };
+    } catch (err) {
+      logger.warn(`Auto-reply ${statField} failed for Page ${pageId}: ${err.message}`);
+      await this._recordStat(pageId, null, `${statField}: ${err.message}`);
+      return { success: false, error: err.message };
     }
   }
 
   /**
-   * Process incoming Meta Webhook event payload
-   * @param {Object} payload - The Meta Webhook JSON body
+   * Process a Meta webhook payload (object === 'page').
    */
   async handleWebhookPayload(payload) {
-    if (!payload || payload.object !== 'page') {
-      logger.debug('Webhook received non-page object or empty payload. Acknowledging with 200.');
-      return { status: 'IGNORED', reason: 'Not a page object' };
-    }
+    const results = { entries: 0, actions: [] };
+    if (!payload || payload.object !== 'page') return results;
 
     const entries = Array.isArray(payload.entry) ? payload.entry : [];
-    const results = {
-      processedEntries: entries.length,
-      messagingEventsProcessed: 0,
-      commentEventsProcessed: 0,
-      actionsTaken: []
-    };
-
-    const rulesData = await this.getRules();
-    const rules = rulesData.rules || this._rulesCache;
-    const configuredPageId = facebookConfig.getPageId();
+    results.entries = entries.length;
 
     for (const entry of entries) {
-      const entryPageId = (entry.id || configuredPageId).toString();
-
-      // ==============================================================
-      // 1. Process entry.messaging for Inbox Messages
-      // ==============================================================
-      if (Array.isArray(entry.messaging) && entry.messaging.length > 0) {
-        for (const msgEvent of entry.messaging) {
-          const senderId = msgEvent.sender?.id?.toString();
-          const recipientId = msgEvent.recipient?.id?.toString();
-          const message = msgEvent.message;
-
-          // Skip echo messages sent by the page itself to avoid loops
-          if (message?.is_echo) {
-            logger.debug('Skipping message echo originated from page.');
-            continue;
-          }
-
-          // Skip if sender is the page itself
-          if (senderId === entryPageId || senderId === configuredPageId) {
-            logger.debug('Skipping message sent by page ID itself.');
-            continue;
-          }
-
-          // Check for message text or quick reply
-          const userText = message?.text || msgEvent.postback?.title || msgEvent.postback?.payload;
-          const mid = message?.mid || `${senderId}_${msgEvent.timestamp}`;
-
-          // Check deduplication
-          if (this._processedMessageIds.has(mid)) {
-            logger.debug(`Message ID ${mid} already processed. Skipping duplicate.`);
-            continue;
-          }
-          this._processedMessageIds.add(mid);
-          if (this._processedMessageIds.size > 2000) {
-            const first = this._processedMessageIds.values().next().value;
-            this._processedMessageIds.delete(first);
-          }
-
-          results.messagingEventsProcessed += 1;
-
-          if (!rules.inboxReplyEnabled) {
-            logger.info('Auto Inbox Reply is currently DISABLED. Skipping automated response.');
-            this._logActivity({
-              type: 'inbox_skipped',
-              senderId,
-              messageSnippet: userText ? userText.substring(0, 40) : 'Non-text message',
-              note: 'Auto Inbox Reply toggle is OFF'
-            });
-            continue;
-          }
-
-          const replyText = rules.inboxReplyText || "Hello! Thanks for reaching out. How can we assist you today?";
-          logger.info(`Triggering Auto Inbox Reply for PSID: ${senderId} ("${userText || ''}")`);
-
-          // Send Messenger message via Meta Graph API
-          const sendResult = await facebookService.sendMessengerReply({
-            recipientId: senderId,
-            messageText: replyText,
-            pageId: entryPageId
-          });
-
-          if (sendResult.success) {
-            await this._recordReplyStat('inbox');
-            this._logActivity({
-              type: 'inbox_replied',
-              senderId,
-              messageSnippet: userText ? userText.substring(0, 40) : '',
-              replySnippet: replyText.substring(0, 40),
-              status: 'SENT'
-            });
-            results.actionsTaken.push({
-              type: 'MESSENGER_REPLY_SENT',
-              recipientId: senderId,
-              messageId: sendResult.messageId
-            });
-          } else {
-            this._logActivity({
-              type: 'inbox_failed',
-              senderId,
-              error: sendResult.error,
-              status: 'ERROR'
-            });
-          }
-        }
+      const pageId = String(entry.id || '');
+      const owner = await facebookPageService.findPageOwner(pageId);
+      if (!owner) {
+        logger.debug(`Webhook for Page ${pageId} ignored: no connected user/token.`);
+        continue;
       }
 
-      // ==============================================================
-      // 2. Process entry.changes for Feed / Comment Events
-      // ==============================================================
-      if (Array.isArray(entry.changes) && entry.changes.length > 0) {
-        for (const change of entry.changes) {
-          const field = change.field;
-          const val = change.value || {};
+      const rule =
+        (await AutoReplyRule.findOne({ pageId })) ||
+        (await AutoReplyRule.create({ pageId, user: owner.user._id }).catch(() => new AutoReplyRule({ pageId })));
+      const token = owner.pageAccessToken;
 
-          // Filter for new comment events
-          if ((field === 'feed' || field === 'comments') && val.item === 'comment' && val.verb === 'add') {
-            const commentId = val.comment_id;
-            const senderId = (val.from?.id || val.sender_id || '').toString();
-            const senderName = val.from?.name || val.sender_name || 'Customer';
-            const commentText = val.message || '';
-
-            // Skip comments posted by the page itself to prevent infinite feedback loops
-            if (senderId === entryPageId || senderId === configuredPageId) {
-              logger.debug('Skipping comment made by page itself.');
-              continue;
-            }
-
-            if (!commentId) {
-              continue;
-            }
-
-            // Check deduplication
-            if (this._processedCommentIds.has(commentId)) {
-              logger.debug(`Comment ID ${commentId} already processed. Skipping duplicate.`);
-              continue;
-            }
-            this._processedCommentIds.add(commentId);
-            if (this._processedCommentIds.size > 2000) {
-              const first = this._processedCommentIds.values().next().value;
-              this._processedCommentIds.delete(first);
-            }
-
-            results.commentEventsProcessed += 1;
-
-            if (!rules.commentReplyEnabled) {
-              logger.info('Auto Comment Reply is currently DISABLED. Skipping automated reply.');
-              this._logActivity({
-                type: 'comment_skipped',
-                commentId,
-                senderName,
-                commentSnippet: commentText.substring(0, 40),
-                note: 'Auto Comment Reply toggle is OFF'
-              });
-              continue;
-            }
-
-            let replyText = rules.commentReplyText || "Thanks for your comment! We'll assist you shortly.";
-            // Dynamic variable interpolation: replace {name} if present
-            if (replyText.includes('{name}')) {
-              replyText = replyText.replace(/\{name\}/g, senderName);
-            }
-
-            logger.info(`Triggering Auto Comment Reply for Comment ID: ${commentId} by "${senderName}"`);
-
-            // Send Comment Reply via Meta Graph API
-            const replyResult = await facebookService.sendCommentReply({
-              commentId,
-              messageText: replyText,
-              pageId: entryPageId
-            });
-
-            if (replyResult.success) {
-              await this._recordReplyStat('comment');
-              this._logActivity({
-                type: 'comment_replied',
-                commentId,
-                senderName,
-                commentSnippet: commentText.substring(0, 40),
-                replySnippet: replyText.substring(0, 40),
-                status: 'SENT'
-              });
-              results.actionsTaken.push({
-                type: 'COMMENT_REPLY_POSTED',
-                commentId,
-                replyId: replyResult.replyId
-              });
-            } else {
-              this._logActivity({
-                type: 'comment_failed',
-                commentId,
-                error: replyResult.error,
-                status: 'ERROR'
-              });
-            }
-          }
-        }
+      for (const change of entry.changes || []) {
+        await this._handleFeedChange({ pageId, token, rule, change, results });
+      }
+      for (const event of entry.messaging || []) {
+        await this._handleMessagingEvent({ pageId, token, rule, event, results });
       }
     }
 
     return results;
   }
 
+  async _handleFeedChange({ pageId, token, rule, change, results }) {
+    const val = change?.value || {};
+    if (change?.field !== 'feed' || val.item !== 'comment' || val.verb !== 'add') return;
+
+    const commentId = val.comment_id;
+    const fromId = String(val.from?.id || '');
+    const fromName = val.from?.name || '';
+    // Anti-loop: never answer the Page's own comments (including our auto replies)
+    if (!commentId || !fromId || fromId === pageId) return;
+    if (!(await this._claim(`comment:${commentId}`))) return;
+
+    if (rule.commentReplyEnabled && rule.commentReplyText) {
+      const r = await this._send(
+        `${commentId}/comments`,
+        token,
+        { message: fillName(rule.commentReplyText, fromName) },
+        pageId,
+        'commentRepliesSent'
+      );
+      results.actions.push({ type: 'COMMENT_REPLY', commentId, success: r.success });
+    }
+
+    if (rule.privateReplyEnabled && rule.privateReplyText) {
+      // Private Replies API: message the commenter in Messenger (one per comment, within 7 days)
+      const r = await this._send(
+        `${pageId}/messages`,
+        token,
+        { recipient: { comment_id: commentId }, message: { text: fillName(rule.privateReplyText, fromName) } },
+        pageId,
+        'privateRepliesSent'
+      );
+      results.actions.push({ type: 'PRIVATE_REPLY', commentId, success: r.success });
+      if (r.success && r.data?.recipient_id) {
+        // They already got a greeting from us, so don't send the welcome message again
+        await this._markWelcomed(pageId, r.data.recipient_id);
+      }
+    }
+  }
+
+  async _markWelcomed(pageId, psid) {
+    if (mongoose.connection.readyState !== 1) return;
+    await MessengerContact.updateOne(
+      { pageId, psid: String(psid) },
+      { $setOnInsert: { welcomedAt: new Date() } },
+      { upsert: true }
+    ).catch(() => {});
+  }
+
   /**
-   * Simulate a webhook event (used for direct testing from the dashboard)
+   * Returns true if this person has not been welcomed yet on this Page (and marks them).
    */
-  async simulateWebhookEvent({ type = 'comment', testMessage = 'Hello, is this item available?', senderName = 'Test Shopper' }) {
-    const rulesData = await this.getRules();
-    const rules = rulesData.rules;
-    const pageId = facebookConfig.getPageId();
+  async _claimWelcome(pageId, psid) {
+    if (mongoose.connection.readyState !== 1) {
+      return this._claim(`welcome:${pageId}:${psid}`);
+    }
+    try {
+      const res = await MessengerContact.updateOne(
+        { pageId, psid },
+        { $setOnInsert: { welcomedAt: new Date() } },
+        { upsert: true }
+      );
+      return Boolean(res.upsertedCount);
+    } catch (err) {
+      if (err.code === 11000) return false;
+      throw err;
+    }
+  }
 
-    if (type === 'comment') {
-      const simulatedCommentId = `test_comment_${Date.now()}`;
-      let replyText = rules.commentReplyText || "Thank you for reaching out!";
-      if (replyText.includes('{name}')) {
-        replyText = replyText.replace(/\{name\}/g, senderName);
+  async _handleMessagingEvent({ pageId, token, rule, event, results }) {
+    const senderId = String(event?.sender?.id || '');
+    const message = event?.message;
+    const postback = event?.postback;
+
+    // Anti-loop: ignore echoes of messages the Page itself sent, and delivery/read receipts
+    if (!senderId || senderId === pageId || message?.is_echo) return;
+    if (!message && !postback) return;
+
+    const eventKey = message?.mid ? `msg:${message.mid}` : `pb:${pageId}:${senderId}:${event.timestamp}`;
+    if (!(await this._claim(eventKey))) return;
+
+    const isGetStarted = postback?.payload === facebookPageService.GET_STARTED_PAYLOAD;
+    const send = (text, statField) =>
+      this._send(
+        `${pageId}/messages`,
+        token,
+        { recipient: { id: senderId }, messaging_type: 'RESPONSE', message: { text } },
+        pageId,
+        statField
+      );
+
+    // Welcome message: "Get Started" button or the first message from this person
+    if (rule.welcomeMessageEnabled && rule.welcomeMessageText) {
+      const firstContact = await this._claimWelcome(pageId, senderId);
+      if (isGetStarted || firstContact) {
+        const r = await send(rule.welcomeMessageText, 'welcomeMessagesSent');
+        results.actions.push({ type: 'WELCOME_MESSAGE', senderId, success: r.success });
+        return;
       }
+    } else if (isGetStarted) {
+      return;
+    }
 
-      let simulatedAction = 'DISABLED';
-      if (rules.commentReplyEnabled) {
-        simulatedAction = 'REPLIED_SIMULATED';
-        await this._recordReplyStat('comment');
-        this._logActivity({
-          type: 'test_comment_simulated',
-          senderName,
-          commentSnippet: testMessage,
-          replySnippet: replyText,
-          status: 'SIMULATED_SUCCESS'
-        });
-      }
-
-      return {
-        success: true,
-        type: 'comment',
-        enabled: rules.commentReplyEnabled,
-        action: simulatedAction,
-        input: { commentId: simulatedCommentId, senderName, message: testMessage },
-        generatedReply: replyText,
-        pageId
-      };
-    } else {
-      const simulatedPsid = `test_psid_${Date.now()}`;
-      const replyText = rules.inboxReplyText || "Hello! Thanks for messaging us.";
-
-      let simulatedAction = 'DISABLED';
-      if (rules.inboxReplyEnabled) {
-        simulatedAction = 'REPLIED_SIMULATED';
-        await this._recordReplyStat('inbox');
-        this._logActivity({
-          type: 'test_inbox_simulated',
-          senderId: simulatedPsid,
-          messageSnippet: testMessage,
-          replySnippet: replyText,
-          status: 'SIMULATED_SUCCESS'
-        });
-      }
-
-      return {
-        success: true,
-        type: 'inbox',
-        enabled: rules.inboxReplyEnabled,
-        action: simulatedAction,
-        input: { psid: simulatedPsid, message: testMessage },
-        generatedReply: replyText,
-        pageId
-      };
+    if (message && rule.inboxReplyEnabled && rule.inboxReplyText) {
+      const r = await send(rule.inboxReplyText, 'inboxRepliesSent');
+      results.actions.push({ type: 'INBOX_REPLY', senderId, success: r.success });
     }
   }
 }

@@ -64,7 +64,15 @@ app.use((req, res, next) => {
 });
 
 // 2. Request Parsers
-app.use(express.json({ limit: '50mb' }));
+app.use(
+  express.json({
+    limit: '50mb',
+    // Keep the raw body so Meta webhook signatures (X-Hub-Signature-256) can be verified
+    verify: (req, res, buf) => {
+      req.rawBody = buf;
+    }
+  })
+);
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
 // 3. Request Logging (Debug in development)

@@ -22,14 +22,16 @@ router.get('/pages', protect, facebookController.getPages);
 router.post('/pages/refresh', protect, facebookController.refreshPages);
 router.put('/pages/selected', protect, facebookController.selectPage);
 router.delete('/connection', protect, facebookController.disconnect);
+router.post('/pages/:pageId/subscribe', protect, facebookController.subscribePage);
 
 // Auto-Reply Rules API
-router.get('/auto-reply-rules', facebookController.getAutoReplyRules);
-router.put('/auto-reply-rules', facebookController.updateAutoReplyRules);
-router.post('/auto-reply-rules', facebookController.updateAutoReplyRules);
+// Auto-reply settings are per user + Page (?pageId=..., defaults to the selected Page)
+router.get('/auto-reply-rules', protect, facebookController.getAutoReplyRules);
+router.put('/auto-reply-rules', protect, facebookController.updateAutoReplyRules);
+router.post('/auto-reply-rules', protect, facebookController.updateAutoReplyRules);
 
 // Webhook simulation / testing endpoint
-router.post('/test-webhook', facebookController.testSimulateWebhook);
+router.post('/test-webhook', protect, facebookController.testSimulateWebhook);
 
 // Meta Webhook Endpoints under /api/facebook prefix
 router.get('/webhook', facebookController.verifyWebhook);

@@ -50,26 +50,29 @@ export const facebookService = {
     });
   },
 
-  // Get active Auto-Reply Rules and real-time execution statistics
-  getAutoReplyRules: async () => {
-    return request('/facebook/auto-reply-rules', {
-      method: 'GET'
-    });
+  // (Re)subscribe a Page to the app's webhooks (comments + Messenger)
+  subscribePage: async (pageId) => {
+    return request(`/facebook/pages/${encodeURIComponent(pageId)}/subscribe`, { method: 'POST' });
   },
 
-  // Update Auto-Reply Rules (toggles & custom response templates)
-  updateAutoReplyRules: async (rules) => {
+  // Auto-reply settings + stats for one Page
+  getAutoReplyRules: async (pageId) => {
+    return request(`/facebook/auto-reply-rules?pageId=${encodeURIComponent(pageId)}`, { method: 'GET' });
+  },
+
+  // Save toggles and reply texts for one Page
+  updateAutoReplyRules: async (pageId, rules) => {
     return request('/facebook/auto-reply-rules', {
       method: 'PUT',
-      body: JSON.stringify(rules)
+      body: JSON.stringify({ ...rules, pageId })
     });
   },
 
-  // Simulate an incoming webhook event for live UI testing
-  testSimulateWebhook: async ({ type, testMessage, senderName }) => {
+  // Preview what the automation would send (no message is sent)
+  testSimulateWebhook: async (pageId, { type, testMessage, senderName }) => {
     return request('/facebook/test-webhook', {
       method: 'POST',
-      body: JSON.stringify({ type, testMessage, senderName })
+      body: JSON.stringify({ pageId, type, testMessage, senderName })
     });
   }
 };

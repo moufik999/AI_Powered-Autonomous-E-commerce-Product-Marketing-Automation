@@ -33,6 +33,9 @@ The access tokens never reach the browser. The one-time `oauth_code` can be used
 | POST | `/api/facebook/pages/refresh` | Re-fetch Pages from `/me/accounts` |
 | PUT | `/api/facebook/pages/selected` | `{ pageId }` choose the publishing Page |
 | DELETE | `/api/facebook/connection` | Remove stored tokens/pages |
+| POST | `/api/facebook/pages/:pageId/subscribe` | (Re)subscribe a Page to webhooks |
+| GET/PUT | `/api/facebook/auto-reply-rules?pageId=` | Per-Page auto reply toggles + texts (default: selected Page) |
+| POST | `/api/facebook/test-webhook` | Preview the replies for a Page (nothing is sent) |
 | POST | `/api/facebook/publish`, `/api/ai/publish` | Publish to the user's selected Page |
 
 `/api/posts/*` (history, count, insights) is now scoped to the logged-in user.
@@ -47,7 +50,8 @@ The access tokens never reach the browser. The one-time `oauth_code` can be used
 | `TOKEN_ENCRYPTION_KEY` | strongly recommended | 64 hex chars. `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. If missing, a key is derived from `JWT_SECRET` |
 | `JWT_SECRET` | yes | Long random string |
 | `FB_GRAPH_API_VERSION` | no | Default `v23.0`. Use a version Meta still supports |
-| `FB_OAUTH_SCOPES` | no | Default `public_profile,pages_show_list,pages_manage_posts,pages_read_engagement` |
+| `FB_OAUTH_SCOPES` | no | Default `public_profile,pages_show_list,pages_manage_posts,pages_read_engagement,pages_manage_metadata,pages_manage_engagement,pages_messaging` |
+| `FB_VERIFY_TOKEN` | yes for webhooks | Any random string. Paste the same value as the Verify Token in Meta → Webhooks |
 | `FB_LOGIN_CONFIG_ID` | no | Only for "Facebook Login for Business" configurations |
 | `ALLOW_GLOBAL_PAGE_FALLBACK` | no | `true` re-enables the old single-page `FB_PAGE_ID`/`FB_PAGE_ACCESS_TOKEN` mode for users without a selected Page. Default `false` |
 
@@ -75,6 +79,40 @@ Never commit `.env` files. Set these in Vercel → Project → Settings → Envi
    Without it, Facebook users get an internal placeholder email. If a user's Pages are owned through a Business Manager and
    `/me/accounts` comes back empty, also add `business_management` via `FB_OAUTH_SCOPES`.
 
+## Comment → Inbox automation and Messenger welcome (webhooks)
+
+Every connected Page gets its own settings (stored in `AutoReplyRule`, one document per Page),
+edited on the Dashboard under **Auto Reply & Auto Message**:
+
+- **Comment auto reply**: public reply under each new comment (`POST /{comment-id}/comments`).
+- **Comment to inbox**: private Messenger message to the commenter
+  (`POST /{page-id}/messages` with `recipient.comment_id`). Facebook allows one per comment, within 7 days.
+- **Welcome message**: sent on the **Get Started** button or the first message from a person (once per person).
+- **Inbox auto reply** (optional, off by default): replies to later Messenger messages.
+
+`{name}` in comment texts is replaced with the commenter's name. The Page's own comments and message
+echoes are ignored, and each event is processed once even if Meta retries it.
+
+When a user connects Facebook (or clicks Refresh Pages / Subscribe now), the backend calls
+`POST /{page-id}/subscribed_apps` with `feed,messages,messaging_postbacks` using that Page's token and
+sets the Get Started button via `/me/messenger_profile`. The result is shown on the Dashboard.
+
+### One-time Meta app setup for webhooks
+
+1. Meta app → **Add product → Webhooks** (and **Messenger**).
+2. Webhooks → object **Page** → **Subscribe to this object**:
+   - Callback URL: `https://<backend-domain>/webhook`
+   - Verify token: the value of `FB_VERIFY_TOKEN`
+   - Subscribe the fields **feed**, **messages**, **messaging_postbacks**.
+3. Messenger → **Settings**: nothing else is needed; Pages are subscribed by the app when users connect them.
+4. Every POST from Meta must carry a valid `X-Hub-Signature-256`; the backend verifies it with `FB_APP_SECRET`.
+5. Existing users must click **Reconnect Facebook** once so the new permissions are granted.
+
+Permissions needed: `pages_manage_metadata` (subscribe), `pages_read_engagement` (read comments),
+`pages_manage_engagement` (reply to comments), `pages_messaging` (private replies and Messenger).
+In Development mode they work only for people with a role on the app; request **Advanced Access**
+for all four in App Review before going live.
+
 ### App Review (needed before real users can use it)
 
 Standard Access only works for people with a role on the app. To let **any** Facebook user
@@ -82,7 +120,8 @@ connect their Pages you must:
 
 1. Complete **Business Verification** (Meta Business Suite → Security Center).
 2. Request **Advanced Access** for `pages_show_list`, `pages_manage_posts`,
-   `pages_read_engagement` (and `business_management` if used) in **App Review → Permissions and Features**.
+   `pages_read_engagement`, `pages_manage_metadata`, `pages_manage_engagement`, `pages_messaging`
+   (and `business_management` if used) in **App Review → Permissions and Features**.
 3. For each permission provide a screencast showing: Continue with Facebook → granting Pages →
    selecting a Page on the dashboard → generating a post → the post appearing on the Page.
 4. Switch the app to **Live** mode.

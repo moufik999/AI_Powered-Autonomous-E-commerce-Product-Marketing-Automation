@@ -71,6 +71,29 @@ const graphGet = async (path, accessToken, params = {}) => {
   }
 };
 
+const graphPost = async (path, accessToken, body = {}) => {
+  try {
+    const { data } = await axios.post(graphUrl(path), body, {
+      params: { access_token: accessToken, appsecret_proof: appSecretProof(accessToken) },
+      timeout: 15000
+    });
+    return data;
+  } catch (err) {
+    const fbError = err.response?.data?.error;
+    const error = httpError(
+      logger.mask(fbError?.message || err.message || 'Facebook Graph API request failed.'),
+      fbError?.code === 190 ? 401 : 502,
+      fbError?.code === 190 ? 'FB_TOKEN_EXPIRED' : 'FB_GRAPH_ERROR'
+    );
+    error.fbError = fbError;
+    throw error;
+  }
+};
+
+// Webhook fields each connected Page is subscribed to
+const WEBHOOK_FIELDS = ['feed', 'messages', 'messaging_postbacks'];
+const GET_STARTED_PAYLOAD = 'GET_STARTED';
+
 class FacebookPageService {
   /**
    * Exchange the OAuth authorization code for a long-lived (~60 day) User Access Token.
@@ -177,7 +200,10 @@ class FacebookPageService {
    * selection valid. Does not save.
    */
   applyPages(user, pages) {
+    const previous = new Map((user.facebookPages || []).map((p) => [p.pageId, p]));
     user.facebookPages = pages.map((p) => ({
+      webhookSubscribed: Boolean(previous.get(p.pageId)?.webhookSubscribed),
+      webhookError: previous.get(p.pageId)?.webhookError || '',
       pageId: p.pageId,
       name: p.name,
       category: p.category,
@@ -191,6 +217,62 @@ class FacebookPageService {
       // Auto-select only when there is exactly one page; otherwise the user chooses in the dashboard
       user.selectedFacebookPageId = pages.length === 1 ? pages[0].pageId : null;
     }
+  }
+
+  /**
+   * Subscribe one Page to this app's webhooks (POST /{page-id}/subscribed_apps) and
+   * set the Messenger "Get Started" button so new visitors trigger the welcome message.
+   * Needs pages_manage_metadata (+ pages_messaging for the Get Started button).
+   */
+  async subscribePage(pageId, pageAccessToken) {
+    await graphPost(`${pageId}/subscribed_apps`, pageAccessToken, {
+      subscribed_fields: WEBHOOK_FIELDS.join(',')
+    });
+    try {
+      await graphPost('me/messenger_profile', pageAccessToken, {
+        get_started: { payload: GET_STARTED_PAYLOAD }
+      });
+    } catch (err) {
+      // Not fatal: comment automation still works without Messenger profile access
+      logger.warn(`Could not set Get Started button for Page ${pageId}: ${err.message}`);
+    }
+  }
+
+  /**
+   * Subscribe all (or one) of a user's Pages to webhooks, record the result on each page,
+   * and make sure each Page has an automation rule owned by this user.
+   */
+  async subscribeUserPages(userId, onlyPageId = null) {
+    const user = await User.findById(userId).select('+facebookPages.accessToken');
+    if (!user) throw httpError('User not found.', 404, 'USER_NOT_FOUND');
+
+    const AutoReplyRule = require('../models/AutoReplyRule');
+    const targets = (user.facebookPages || []).filter((p) => !onlyPageId || p.pageId === String(onlyPageId));
+
+    await Promise.all(
+      targets.map(async (page) => {
+        const token = decrypt(page.accessToken);
+        try {
+          if (!token) throw new Error('Missing Page access token. Please reconnect Facebook.');
+          await this.subscribePage(page.pageId, token);
+          page.webhookSubscribed = true;
+          page.webhookError = '';
+        } catch (err) {
+          page.webhookSubscribed = false;
+          page.webhookError = err.message;
+          logger.warn(`Webhook subscription failed for Page ${page.pageId}: ${err.message}`);
+        }
+        // Ensure a rule exists and is owned by the user who currently manages this Page
+        await AutoReplyRule.updateOne(
+          { pageId: page.pageId },
+          { $set: { user: user._id } },
+          { upsert: true }
+        ).catch((err) => logger.debug(`AutoReplyRule upsert failed: ${err.message}`));
+      })
+    );
+
+    await user.save();
+    return this.getPagesForUser(user._id);
   }
 
   /**
@@ -208,15 +290,19 @@ class FacebookPageService {
     const pages = await this.fetchManagedPages(userToken);
     this.applyPages(user, pages);
     await user.save();
-    return this.getPagesForUser(user._id);
+    return this.subscribeUserPages(user._id);
   }
 
   async getPagesForUser(userId) {
     const user = await User.findById(userId);
     if (!user) throw httpError('User not found.', 404, 'USER_NOT_FOUND');
+    const expiresAt = user.facebookTokenExpiresAt || null;
     return {
       connected: Boolean(user.facebookId),
       selectedPageId: user.selectedFacebookPageId || null,
+      tokenExpiresAt: expiresAt,
+      // Long-lived user tokens last ~60 days; ask the user to reconnect when it has expired
+      needsReconnect: Boolean(user.facebookId && expiresAt && new Date(expiresAt) < new Date()),
       pages: user.getPublicFacebookPages()
     };
   }
@@ -293,14 +379,41 @@ class FacebookPageService {
    * where events are addressed by page id rather than by user).
    */
   async findPageAccessTokenByPageId(pageId) {
+    const owner = await this.findPageOwner(pageId);
+    return owner ? owner.pageAccessToken : null;
+  }
+
+  /**
+   * Find the user who connected a Page (most recently updated wins if several did)
+   * and that Page's decrypted access token.
+   */
+  async findPageOwner(pageId) {
     if (!pageId) return null;
-    const user = await User.findOne({ 'facebookPages.pageId': String(pageId) }).select('+facebookPages.accessToken');
+    const user = await User.findOne({ 'facebookPages.pageId': String(pageId) })
+      .sort({ updatedAt: -1 })
+      .select('+facebookPages.accessToken');
     if (!user) return null;
     const page = user.facebookPages.find((p) => p.pageId === String(pageId));
-    return page ? decrypt(page.accessToken) || null : null;
+    const pageAccessToken = page ? decrypt(page.accessToken) : '';
+    if (!pageAccessToken) return null;
+    return { user, page, pageAccessToken };
+  }
+
+  /**
+   * Check that a Page belongs to the user (used by the automation settings API).
+   */
+  async assertUserOwnsPage(userId, pageId) {
+    const user = await User.findById(userId);
+    const page = (user?.facebookPages || []).find((p) => p.pageId === String(pageId));
+    if (!page) {
+      throw httpError('This Page is not connected to your account.', 404, 'FB_PAGE_NOT_FOUND');
+    }
+    return page;
   }
 }
 
 const service = new FacebookPageService();
 service.appSecretProof = appSecretProof;
+service.graphPost = graphPost;
+service.GET_STARTED_PAYLOAD = GET_STARTED_PAYLOAD;
 module.exports = service;

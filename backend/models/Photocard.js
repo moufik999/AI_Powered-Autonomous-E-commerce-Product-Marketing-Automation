@@ -7,6 +7,12 @@ const mongoose = require('mongoose');
 
 const photocardSchema = new mongoose.Schema(
   {
+    // Owner of the photocard (multi-user). Older records have no owner.
+    userId: {
+      type: String,
+      default: '',
+      index: true
+    },
     productId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Product',
