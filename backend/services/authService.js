@@ -20,7 +20,6 @@ const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '24h';
 // pages_* permissions need Advanced Access via Meta App Review for non-tester users.
 const DEFAULT_FACEBOOK_OAUTH_SCOPES = [
   'public_profile',
-  'email',
   'pages_show_list',
   'pages_manage_posts',
   'pages_read_engagement'

@@ -47,7 +47,7 @@ The access tokens never reach the browser. The one-time `oauth_code` can be used
 | `TOKEN_ENCRYPTION_KEY` | strongly recommended | 64 hex chars. `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. If missing, a key is derived from `JWT_SECRET` |
 | `JWT_SECRET` | yes | Long random string |
 | `FB_GRAPH_API_VERSION` | no | Default `v23.0`. Use a version Meta still supports |
-| `FB_OAUTH_SCOPES` | no | Default `public_profile,email,pages_show_list,pages_manage_posts,pages_read_engagement` |
+| `FB_OAUTH_SCOPES` | no | Default `public_profile,pages_show_list,pages_manage_posts,pages_read_engagement` |
 | `FB_LOGIN_CONFIG_ID` | no | Only for "Facebook Login for Business" configurations |
 | `ALLOW_GLOBAL_PAGE_FALLBACK` | no | `true` re-enables the old single-page `FB_PAGE_ID`/`FB_PAGE_ACCESS_TOKEN` mode for users without a selected Page. Default `false` |
 
@@ -67,8 +67,12 @@ Never commit `.env` files. Set these in Vercel → Project → Settings → Envi
 4. **App Roles → Roles**: while the app is in *Development* mode only people listed here
    (Administrators/Developers/Testers) can log in and grant Page permissions. Add your team
    and test accounts here first.
-5. **Permissions** used: `public_profile`, `email`, `pages_show_list`, `pages_manage_posts`,
-   `pages_read_engagement`. If a user's Pages are owned through a Business Manager and
+5. **Permissions** used: `public_profile`, `pages_show_list`, `pages_manage_posts`,
+   `pages_read_engagement`. `email` is not requested by default because Facebook rejects it
+   ("Invalid Scopes: email") unless the app's use case has the email permission added. To use
+   real emails, add `email` under **Use cases → Authentication → Permissions**, then set
+   `FB_OAUTH_SCOPES=public_profile,email,pages_show_list,pages_manage_posts,pages_read_engagement`.
+   Without it, Facebook users get an internal placeholder email. If a user's Pages are owned through a Business Manager and
    `/me/accounts` comes back empty, also add `business_management` via `FB_OAUTH_SCOPES`.
 
 ### App Review (needed before real users can use it)
