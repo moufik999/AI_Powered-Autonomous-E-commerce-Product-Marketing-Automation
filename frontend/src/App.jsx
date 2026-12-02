@@ -10,6 +10,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import OAuthCallbackPage from './pages/OAuthCallbackPage';
+import PrivacyPolicyPage from './pages/PrivacyPolicyPage';
 import DashboardLayout from './layouts/DashboardLayout';
 import Dashboard from './pages/Dashboard';
 import RAGPostGenerator from './components/RAGPostGenerator';
@@ -82,6 +83,7 @@ function AppRoutes() {
       <Route path="/login" element={<LoginWrapper />} />
       <Route path="/register" element={<RegisterWrapper />} />
       <Route path="/oauth-callback" element={<OAuthCallbackPage />} />
+      <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
 
       {/* Authenticated Routes wrapped in persistent DashboardLayout */}
       <Route element={<AuthenticatedRoutes />}>
