@@ -68,7 +68,7 @@ export default function TrendingView({ onNavigateToGenerator }) {
           onClick={onNavigateToGenerator}
           className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-bold text-xs shadow-lg shadow-amber-500/20 transition"
         >
-          Generate Post with Viral Trends ⚡
+          Generate Post with Viral Trends
         </button>
       </div>
 
@@ -123,7 +123,6 @@ export default function TrendingView({ onNavigateToGenerator }) {
                     className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 hover:border-amber-400/60 text-slate-300 hover:text-amber-300 text-xs font-mono transition flex items-center gap-1 group"
                   >
                     <span>{tag}</span>
-                    <span className="text-[10px] text-slate-500 group-hover:text-amber-400">📋</span>
                   </button>
                 ))}
               </div>

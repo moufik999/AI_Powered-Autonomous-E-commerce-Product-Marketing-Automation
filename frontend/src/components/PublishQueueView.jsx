@@ -76,8 +76,7 @@ export default function PublishQueueView({ onNavigateToGenerator }) {
         <button
           onClick={onNavigateToGenerator}
           className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-lg shadow-blue-500/20 transition flex items-center gap-2"
-        >
-          <span>⚡</span> Draft New Post
+        > Draft New Post
         </button>
       </div>
 

@@ -8,6 +8,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { postService } from '../services/postService';
 import ScheduleTimePicker from './ScheduleTimePicker';
+import { facebookPostUrl } from '../utils/facebookLinks';
 
 const pad = (n) => String(n).padStart(2, '0');
 const toLocalInputValue = (date) => {
@@ -87,6 +88,16 @@ function ScheduledPostCard({ post, onChanged }) {
             🗓️ {new Date(post.scheduledAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short', hour12: true })}
           </span>
           <span className="text-xs text-gray-600 dark:text-slate-400">→ {post.facebookPageName || 'Facebook Page'}</span>
+          {post.status === 'published' && facebookPostUrl(post) && (
+            <a
+              href={facebookPostUrl(post)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-xs font-bold text-blue-600 dark:text-blue-300 hover:underline"
+            >
+              View on Facebook ↗
+            </a>
+          )}
           {post.status === 'scheduled' && (
             <span className="text-[10px] text-gray-500 dark:text-slate-400">
               {post.scheduleMode === 'facebook' ? '(scheduled on Facebook)' : '(auto-post by server)'}
@@ -138,7 +149,7 @@ function ScheduledPostCard({ post, onChanged }) {
             ) : (
               <>
                 <button type="button" onClick={() => setEditing(true)} disabled={busy} className="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold">
-                  ✏️ Edit
+                  Edit
                 </button>
                 <button type="button" onClick={cancel} disabled={busy} className="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold disabled:opacity-60">
                   {busy ? 'Cancelling...' : '✕ Cancel post'}
@@ -196,7 +207,7 @@ export default function ScheduledPostsView() {
           onClick={() => navigate('/generate')}
           className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-xs font-bold shadow-md"
         >
-          🗓️ Schedule a new post
+          Schedule a new post
         </button>
       </div>
 

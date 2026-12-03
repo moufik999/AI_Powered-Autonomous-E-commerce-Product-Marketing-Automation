@@ -8,6 +8,7 @@
 require('dotenv').config();
 const crypto = require('crypto');
 const axios = require('axios');
+require('../config/fonts');
 const sharp = require('sharp');
 const openaiConfig = require('../config/openai');
 const logger = require('../utils/logger');

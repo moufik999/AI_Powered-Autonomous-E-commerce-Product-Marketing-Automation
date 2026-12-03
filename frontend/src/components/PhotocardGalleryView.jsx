@@ -83,14 +83,12 @@ export default function PhotocardGalleryView({ onNavigateToGenerator }) {
             onClick={loadPhotocards}
             className="px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/20 border border-white/10 hover:border-white/40 text-xs font-semibold text-white transition-all duration-300 flex items-center gap-1.5"
             title="Refresh photocard gallery"
-          >
-            <span>🔄</span> Refresh
+          > Refresh
           </button>
           <button
             onClick={goToGen}
             className="px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-xs shadow-lg shadow-blue-500/20 transition flex items-center gap-2"
-          >
-            <span>⚡</span> Generate New Photocard
+          > Generate New Photocard
           </button>
         </div>
       </div>
@@ -123,7 +121,7 @@ export default function PhotocardGalleryView({ onNavigateToGenerator }) {
             onClick={goToGen}
             className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-lg shadow-amber-500/20 transition"
           >
-            Open Post Generator ⚡
+            Open Post Generator
           </button>
         </div>
       )}
@@ -281,7 +279,7 @@ export default function PhotocardGalleryView({ onNavigateToGenerator }) {
                 onClick={() => handleDownload(selectedPreview)}
                 className="px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold shadow-lg"
               >
-                Download Photocard 💾
+                Download Photocard
               </button>
             </div>
           </div>

@@ -98,8 +98,7 @@ export default function PhotocardStudioView({ onNavigateToGenerator }) {
         <button
           onClick={onNavigateToGenerator}
           className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 transition flex items-center gap-2"
-        >
-          <span>⚡</span> Open Post Caption Generator
+        > Open Post Caption Generator
         </button>
       </div>
 
@@ -243,14 +242,13 @@ export default function PhotocardStudioView({ onNavigateToGenerator }) {
                 onClick={handleDownload}
                 disabled={isExporting}
                 className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs font-bold shadow-lg shadow-purple-500/20 transition flex items-center justify-center gap-2"
-              >
-                <span>💾</span> {isExporting ? 'Exporting PNG...' : 'Download Photocard (1080x1080)'}
+              > {isExporting ? 'Exporting PNG...' : 'Download Photocard (1080x1080)'}
               </button>
               <button
                 onClick={onNavigateToGenerator}
                 className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition"
               >
-                Use in Post ⚡
+                Use in Post
               </button>
             </div>
           </div>

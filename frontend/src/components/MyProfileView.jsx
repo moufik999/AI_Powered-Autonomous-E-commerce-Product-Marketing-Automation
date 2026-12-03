@@ -187,7 +187,6 @@ export default function MyProfileView({ userEmail, role = 'Merchant', onSignOut 
             onClick={handleSignOut}
             className="px-4 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-600 dark:text-rose-300 hover:text-rose-700 dark:hover:text-rose-200 text-xs font-semibold transition flex items-center gap-2"
           >
-            <span>🚪</span>
             <span>Sign Out</span>
           </button>
         </div>

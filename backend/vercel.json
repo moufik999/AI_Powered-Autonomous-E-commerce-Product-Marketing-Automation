@@ -1,5 +1,8 @@
 {
   "version": 2,
+  "functions": {
+    "api/index.js": { "includeFiles": "fonts/**" }
+  },
   "crons": [
     { "path": "/api/cron/publish-scheduled", "schedule": "0 0 * * *" }
   ],
