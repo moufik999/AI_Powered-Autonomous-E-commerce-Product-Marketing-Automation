@@ -41,7 +41,7 @@ function MenuUserChip({ onClick }) {
       <div className="min-w-0">
         <div className="text-sm font-bold text-gray-900 dark:text-white truncate">{name}</div>
         <div className="text-[11px] text-gray-600 dark:text-gray-400 truncate">
-          {selectedPage ? `📄 ${selectedPage.name}` : user.facebookId ? 'No Page selected' : user.email}
+          {selectedPage ? selectedPage.name : user.facebookId ? 'No Page selected' : user.email}
         </div>
       </div>
     </button>
@@ -53,50 +53,42 @@ export const DEFAULT_MENU_ITEMS = [
     id: 'dashboard',
     label: 'Dashboard',
     path: '/dashboard',
-    icon: '📊'
   },
   {
     id: 'generate',
     label: 'AI Post Generator',
     path: '/generate',
-    icon: '⚡'
   },
   {
     id: 'photocards',
     label: 'Photocard',
     path: '/photocards',
-    icon: '🎨'
   },
   {
     id: 'scheduled',
     label: 'Scheduled Posts',
     path: '/scheduled',
-    icon: '🗓️'
   },
   {
     id: 'history',
     label: 'All Posts',
     path: '/history',
-    icon: '📑'
   },
   {
     id: 'auto-reply',
     label: 'Auto Reply',
     path: '/auto-reply',
-    icon: '💬'
   },
   {
     id: 'profile',
     label: 'My Profile',
     path: '/profile',
-    icon: '👤',
     isProfile: true
   },
   {
     id: 'signout',
     label: 'Sign Out',
     path: '/login',
-    icon: '🚪',
     isSignout: true
   }
 ];
@@ -157,10 +149,7 @@ export default function HamburgerMenu({
             : '',
         ].join(' ')}
       >
-        <span className="inline-flex items-center gap-3">
-          <span aria-hidden="true" className="w-5 text-center text-base leading-none">{item.icon}</span>
-          <span>{item.label}</span>
-        </span>
+        {item.label}
       </button>
     );
   };

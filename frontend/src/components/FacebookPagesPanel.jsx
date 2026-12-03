@@ -103,7 +103,7 @@ export default function FacebookPagesPanel({ compact = false }) {
               disabled={refreshing}
               className="px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 border border-gray-200 text-gray-800 dark:bg-white/10 dark:hover:bg-white/20 dark:border-white/10 dark:text-white text-xs font-semibold transition disabled:opacity-50"
             >
-              {refreshing ? 'Refreshing…' : '🔄 Refresh Pages'}
+              {refreshing ? 'Refreshing…' : 'Refresh Pages'}
             </button>
           )}
           <button

@@ -100,7 +100,7 @@ function ChangeBadge({ value }) {
   const up = value > 0;
   return (
     <span className={`text-[11px] font-bold ${up ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
-      {up ? '▲' : '▼'} {Math.abs(value)}%
+      {up ? '+' : '−'}{Math.abs(value)}%
     </span>
   );
 }
@@ -380,10 +380,10 @@ function HBarList({ rows, color, valueKey, labelKey, sub }) {
 }
 
 const STATUS_ROWS = [
-  { key: 'published', label: 'Published', icon: '✓', cls: 'bg-emerald-600 dark:bg-emerald-500' },
-  { key: 'scheduled', label: 'Scheduled', icon: '🕒', cls: 'bg-indigo-600 dark:bg-indigo-400' },
-  { key: 'failed', label: 'Failed', icon: '!', cls: 'bg-rose-600 dark:bg-rose-500' },
-  { key: 'draft', label: 'Drafts', icon: '✎', cls: 'bg-gray-400 dark:bg-gray-500' }
+  { key: 'published', label: 'Published', cls: 'bg-emerald-600 dark:bg-emerald-500' },
+  { key: 'scheduled', label: 'Scheduled', cls: 'bg-indigo-600 dark:bg-indigo-400' },
+  { key: 'failed', label: 'Failed', cls: 'bg-rose-600 dark:bg-rose-500' },
+  { key: 'draft', label: 'Drafts', cls: 'bg-gray-400 dark:bg-gray-500' }
 ];
 
 // ---------------------------------------------------------------------------
@@ -503,8 +503,7 @@ export default function Dashboard() {
       {/* Reconnect warning */}
       {showReconnect && (
         <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-4 rounded-2xl bg-amber-50 border border-amber-200 dark:bg-amber-500/10 dark:border-amber-500/30">
-          <span className="text-xl" aria-hidden="true">⚠️</span>
-          <div className="flex-1 text-sm text-amber-900 dark:text-amber-200">
+                    <div className="flex-1 text-sm text-amber-900 dark:text-amber-200">
             <b>Reconnect Facebook</b>{' '}
             {needsReconnect
               ? 'Your Facebook session has expired, so posting and stats are paused.'
@@ -569,7 +568,7 @@ export default function Dashboard() {
             disabled={refreshing}
             className="h-9 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-semibold"
           >
-            {refreshing ? 'Refreshing…' : '↻ Refresh stats'}
+            {refreshing ? 'Refreshing…' : 'Refresh stats'}
           </button>
         </div>
       </div>
@@ -751,7 +750,7 @@ export default function Dashboard() {
                     <div className="grid grid-cols-2 gap-2">
                       {STATUS_ROWS.map((r) => (
                         <div key={r.key} className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-                          <span className={`w-5 h-5 rounded-full text-[10px] text-white flex items-center justify-center ${r.cls}`}>{r.icon}</span>
+                          <span className={`w-2.5 h-2.5 rounded-full ${r.cls}`} />
                           <span className="flex-1">{r.label}</span>
                           <span className="font-bold tabular-nums text-gray-900 dark:text-white">{overview.statusCounts[r.key] || 0}</span>
                         </div>
@@ -799,10 +798,10 @@ export default function Dashboard() {
                         <div className="text-sm font-bold text-gray-900 dark:text-white truncate">{p.productName}</div>
                         <div className="text-xs text-gray-600 dark:text-gray-400 truncate">{p.generatedCaption}</div>
                         <div className="mt-1 flex flex-wrap gap-x-3 text-[11px] text-gray-600 dark:text-gray-400 tabular-nums">
-                          <span>👍 {fmt(p.reactionsCount)}</span>
-                          <span>💬 {fmt(p.commentsCount)}</span>
-                          <span>↗ {fmt(p.sharesCount)}</span>
-                          {p.viewsCount > 0 && <span>👁 {fmt(p.viewsCount)}</span>}
+                          <span>{fmt(p.reactionsCount)} reactions</span>
+                          <span>{fmt(p.commentsCount)} comments</span>
+                          <span>{fmt(p.sharesCount)} shares</span>
+                          {p.viewsCount > 0 && <span>{fmt(p.viewsCount)} views</span>}
                           <span>{new Date(p.publishedAt).toLocaleDateString()}</span>
                         </div>
                       </div>
