@@ -424,6 +424,7 @@ const RAGPostGenerator = () => {
 
   // Re-render the card with the text the user typed
   const handleApplyCardText = async () => {
+    setCardText((c) => ({ ...c, edited: true }));
     await generatePhotocard({
       headline: cardText.headline.trim(),
       features: cardText.features.map((f) => f.trim()).filter(Boolean),
@@ -1074,11 +1075,11 @@ const RAGPostGenerator = () => {
                       ))}
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-gray-500">Some designs show only the headline.</span>
+                      <span className="text-[11px] text-gray-500">Edit the text, then press Update Card to print it on the photocard.</span>
                       <button
                         type="button"
                         onClick={handleApplyCardText}
-                        disabled={generatingPhotocard || !cardText.edited || !cardText.headline.trim()}
+                        disabled={generatingPhotocard || (!cardText.headline.trim() && !cardText.features.some((f) => f.trim()))}
                         className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl transition disabled:opacity-40"
                       >
                         {generatingPhotocard ? 'Updating card...' : 'Update Card'}

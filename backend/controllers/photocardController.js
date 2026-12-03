@@ -82,9 +82,11 @@ exports.generatePhotocard = asyncHandler(async (req, res) => {
   // Text the user edited on the card wins over the AI's suggestion
   const customHeadline = String(headline || '').trim().slice(0, 80);
   if (customHeadline) analysis.marketingHeadline = customHeadline;
+  let customFeatureCount = 0;
   if (Array.isArray(featureOverrides)) {
     const cleanFeatures = featureOverrides.map((f) => String(f || '').trim().slice(0, 60)).filter(Boolean).slice(0, 4);
     if (cleanFeatures.length) analysis.features = cleanFeatures;
+    customFeatureCount = cleanFeatures.length;
   }
 
   const detectedCategory = analysis.standardCategory || category || 'General';
@@ -107,7 +109,14 @@ exports.generatePhotocard = asyncHandler(async (req, res) => {
   const pricing = normalizePricing(price, discount);
   const calculatedOfferPrice = pricing.offerPrice !== null ? formatMoney(pricing.offerPrice, 'en') : '';
   const cardPrice = pricing.price !== null ? formatMoney(pricing.price, 'en') : '';
-  const cardDiscount = pricing.discountType ? String(discount).trim() : '';
+  const cardDiscount =
+    pricing.discountType === 'percent'
+      ? `${pricing.discountPercent}% OFF`
+      : pricing.discountType === 'amount'
+        ? `${formatMoney(pricing.savings, 'en')} OFF`
+        : '';
+  // Text the user put on the card is drawn; otherwise the card stays clean (name, price, brand)
+  const showCardText = Boolean(customHeadline || customFeatureCount);
 
   // Step 4: Pick a layout style and the Page branding, then composite with Sharp
   const resolvedLayout = sharpCompositorService.resolveLayoutStyle({
@@ -132,7 +141,8 @@ exports.generatePhotocard = asyncHandler(async (req, res) => {
     },
     template,
     layoutStyle: resolvedLayout,
-    branding
+    branding,
+    minimal: !showCardText
   });
 
   // Step 5: Upload Photocard and Background to Cloudinary with unique IDs per generation
