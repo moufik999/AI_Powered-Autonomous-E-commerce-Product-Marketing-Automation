@@ -90,28 +90,38 @@ const sectionTitle = 'text-sm font-bold uppercase tracking-wide text-gray-800 da
 // Small building blocks
 // ---------------------------------------------------------------------------
 
-function ChangeBadge({ value }) {
-  if (value === null) {
-    return <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400">new</span>;
-  }
-  if (!value) {
-    return <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400">no change</span>;
-  }
+// Always show a % change vs the previous period. With nothing in the previous
+// period, any activity now counts as +100%.
+const pctVs = (current = 0, previous = 0) => {
+  if (!previous) return current ? 100 : 0;
+  return Math.round(((current - previous) / previous) * 1000) / 10;
+};
+
+function ChangeBadge({ value, days }) {
   const up = value > 0;
+  const down = value < 0;
+  const cls = up
+    ? 'text-emerald-700 dark:text-emerald-400'
+    : down
+      ? 'text-rose-700 dark:text-rose-400'
+      : 'text-gray-500 dark:text-gray-400';
   return (
-    <span className={`text-[11px] font-bold ${up ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
-      {up ? '+' : '−'}{Math.abs(value)}%
+    <span className="text-[11px] whitespace-nowrap">
+      <span className={`font-bold ${cls}`}>
+        {up ? '+' : down ? '−' : ''}{Math.abs(value)}%
+      </span>
+      <span className="text-gray-500 dark:text-gray-400"> vs last {days}d</span>
     </span>
   );
 }
 
-function StatTile({ label, value, change, hint }) {
+function StatTile({ label, value, change, days, hint }) {
   return (
     <div className={`${card} p-4 min-w-0`}>
       <div className="text-xs font-semibold text-gray-600 dark:text-gray-400 truncate">{label}</div>
       <div className="mt-1 text-2xl sm:text-3xl font-black text-gray-900 dark:text-white tabular-nums">{value}</div>
       <div className="mt-1 flex items-center gap-1.5 min-h-[16px]">
-        {change !== undefined && <ChangeBadge value={change} />}
+        {change !== undefined && <ChangeBadge value={change} days={days} />}
         {hint && <span className="text-[11px] text-gray-500 dark:text-gray-400 truncate">{hint}</span>}
       </div>
     </div>
@@ -474,7 +484,7 @@ export default function Dashboard() {
   };
 
   const t = overview?.totals;
-  const c = overview?.change || {};
+  const prev = overview?.previousTotals || {};
   const hasPosts = (t?.posts || 0) > 0;
   const statusTotal = overview ? STATUS_ROWS.reduce((s, r) => s + (overview.statusCounts[r.key] || 0), 0) : 0;
   const best = overview?.bestSlot;
@@ -586,11 +596,11 @@ export default function Dashboard() {
         <>
           {/* KPI tiles */}
           <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
-            <StatTile label="Posts published" value={fmt(t.posts)} change={c.posts} />
-            <StatTile label="Reactions" value={fmt(t.reactions)} change={c.reactions} />
-            <StatTile label="Comments" value={fmt(t.comments)} change={c.comments} />
-            <StatTile label="Shares" value={fmt(t.shares)} change={c.shares} />
-            <StatTile label="Avg engagement / post" value={fmt(t.avgEngagement)} change={c.avgEngagement} />
+            <StatTile label="Posts published" value={fmt(t.posts)} change={pctVs(t.posts, prev.posts)} days={days} />
+            <StatTile label="Reactions" value={fmt(t.reactions)} change={pctVs(t.reactions, prev.reactions)} days={days} />
+            <StatTile label="Comments" value={fmt(t.comments)} change={pctVs(t.comments, prev.comments)} days={days} />
+            <StatTile label="Shares" value={fmt(t.shares)} change={pctVs(t.shares, prev.shares)} days={days} />
+            <StatTile label="Avg engagement / post" value={fmt(t.avgEngagement)} change={pctVs(t.avgEngagement, prev.avgEngagement)} days={days} />
             <StatTile
               label="Followers"
               value={insights?.followers !== null && insights?.followers !== undefined ? fmt(insights.followers) : '–'}

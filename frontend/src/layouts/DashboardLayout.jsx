@@ -59,9 +59,13 @@ export default function DashboardLayout({ userEmail, onSignOut }) {
           type="button"
           onClick={() => setMenuOpen(true)}
           aria-label="Open menu"
-          className="h-9 px-3 -ml-1 rounded-xl border border-gray-300 dark:border-white/15 text-sm font-semibold text-gray-800 dark:text-gray-100 hover:bg-black/5 dark:hover:bg-white/10"
+          className="w-10 h-10 -ml-2 rounded-xl flex items-center justify-center text-gray-800 dark:text-gray-100 hover:bg-black/5 dark:hover:bg-white/10"
         >
-          Menu
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+            <circle cx="10" cy="4" r="1.8" />
+            <circle cx="10" cy="10" r="1.8" />
+            <circle cx="10" cy="16" r="1.8" />
+          </svg>
         </button>
         <span className="font-black tracking-tight text-gray-900 dark:text-white">OmniMarket AI</span>
       </div>

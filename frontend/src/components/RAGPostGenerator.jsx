@@ -341,7 +341,7 @@ const RAGPostGenerator = () => {
           console.debug('Failed to sync published post ID to Mongo:', e.message);
         }
       }
-      alert(`Post and Photocard successfully published to ${result.data?.pageName || selectedPage.name}! 🚀`);
+      alert(`Post and Photocard successfully published to ${result.data?.pageName || selectedPage.name}!`);
     } else {
       alert(`Publishing failed: ${result.message}`);
     }
@@ -377,9 +377,9 @@ const RAGPostGenerator = () => {
           <span>{feedback.message}</span>
           <button
             onClick={clearFeedback}
-            className="text-gray-400 hover:text-gray-600 font-bold ml-2 text-sm"
+            className="text-gray-400 hover:text-gray-600 font-bold ml-2 text-xs"
           >
-            ✕
+            Close
           </button>
         </div>
       )}
@@ -650,8 +650,8 @@ const RAGPostGenerator = () => {
                 Open Scheduled Posts
               </button>
             ) : (
-              <button type="button" onClick={() => setActionMessage({ type: '', text: '' })} className="ml-2 font-bold">
-                ✕
+              <button type="button" onClick={() => setActionMessage({ type: '', text: '' })} className="ml-2 font-bold text-xs">
+                Close
               </button>
             )}
           </div>

@@ -102,9 +102,6 @@ export default function PhotocardGalleryView({ onNavigateToGenerator }) {
 
       {!loading && photocards.length === 0 && (
         <div className="p-12 text-center rounded-2xl bg-white/5 backdrop-blur-md border border-white/10 hover:border-white/40 hover:shadow-[0_0_15px_rgba(255,255,255,0.1)] transition-all duration-300 flex flex-col items-center justify-center space-y-4">
-          <div className="w-16 h-16 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center text-3xl">
-            🖼️
-          </div>
           <div>
             <h3 className="text-base font-bold text-white">No Photocards Generated Yet</h3>
             <p className="text-xs text-slate-400 mt-1 max-w-sm">
@@ -170,7 +167,7 @@ export default function PhotocardGalleryView({ onNavigateToGenerator }) {
 
                   <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
                     <span className="px-3 py-1.5 rounded-xl bg-white/20 backdrop-blur-md text-white font-bold text-xs">
-                      🔍 Click to Preview
+                      Click to Preview
                     </span>
                   </div>
                 </div>
@@ -205,7 +202,6 @@ export default function PhotocardGalleryView({ onNavigateToGenerator }) {
                       disabled={isDownloading || !imageUrl}
                       className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs shadow-lg shadow-emerald-500/20 transition flex items-center justify-center gap-2 active:scale-95 disabled:opacity-50"
                     >
-                      <span>{isDownloading ? '⏳' : '💾'}</span>
                       <span>{isDownloading ? 'Saving...' : 'Download Photocard'}</span>
                     </button>
                   </div>
@@ -248,9 +244,9 @@ export default function PhotocardGalleryView({ onNavigateToGenerator }) {
               </div>
               <button
                 onClick={() => setSelectedPreview(null)}
-                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center font-bold text-sm"
+                className="h-8 px-3 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center font-bold text-xs"
               >
-                ✕
+                Close
               </button>
             </div>
 

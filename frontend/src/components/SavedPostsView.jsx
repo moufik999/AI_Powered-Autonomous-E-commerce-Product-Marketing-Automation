@@ -162,9 +162,6 @@ export default function SavedPostsView({ userEmail, onNavigateToGenerator }) {
 
       {!loading && posts.length === 0 && (
         <div className="p-12 text-center rounded-2xl bg-white/5 backdrop-blur-md border border-white/10 hover:border-white/40 hover:shadow-[0_0_15px_rgba(255,255,255,0.1)] transition-all duration-300 flex flex-col items-center justify-center space-y-4">
-          <div className="w-16 h-16 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center text-3xl">
-            📦
-          </div>
           <div>
             <h3 className="text-base font-bold text-white">No Saved Posts Found</h3>
             <p className="text-xs text-slate-400 mt-1 max-w-sm">
