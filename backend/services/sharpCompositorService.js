@@ -7,6 +7,7 @@
  */
 
 const axios = require('axios');
+require('../config/fonts');
 const sharp = require('sharp');
 const logger = require('../utils/logger');
 
@@ -105,14 +106,16 @@ class SharpCompositorService {
    * @param {Object} params.template - colour scheme template
    * @param {string} [params.layoutStyle] - one of LAYOUT_IDS
    * @param {Object} [params.branding] - { pageName, logoUrls[] } of the connected Facebook Page
+   * @param {boolean} [params.minimal=true] - clean card: product, name, price, discount and Page brand only
+   *   (drops the marketing headline and feature lines)
    * @returns {Promise<Buffer>} PNG buffer
    */
-  async composite({ backgroundBuffer, productCutout, productData = {}, template, layoutStyle = 'showcase-3d', branding = {} }) {
+  async composite({ backgroundBuffer, productCutout, productData = {}, template, layoutStyle = 'showcase-3d', branding = {}, minimal = true }) {
     const colors = { ...DEFAULT_COLORS, ...(template?.colorScheme || {}) };
     const layout = LAYOUT_IDS.includes(layoutStyle) ? layoutStyle : 'showcase-3d';
     const ctx = {
       colors,
-      data: this._normalizeProductData(productData),
+      data: this._normalizeProductData(productData, { minimal }),
       brandName: (branding.pageName || '').trim(),
       year: new Date().getFullYear()
     };
@@ -433,7 +436,7 @@ class SharpCompositorService {
         <rect x="${panelX - 20}" y="140" width="${W - panelX - 30}" height="660" rx="28" fill="rgba(15,23,42,0.55)" />
         <text x="${panelX + 10}" y="200" font-family="${SANS}" font-weight="800" font-size="16" fill="${colors.accent}" letter-spacing="4">${this._esc(data.category.toUpperCase())}</text>
         ${this._multiline(nameLines, panelX + 10, 255, 44, { size: 36, weight: 900, color: '#ffffff' })}
-        ${features.map((f, i) => `<text x="${panelX + 10}" y="${270 + nameLines.length * 44 + i * 36}" font-family="${SANS}" font-weight="500" font-size="20" fill="rgba(255,255,255,0.85)">✓ ${this._esc(this._truncate(f, 22))}</text>`).join('')}
+        ${features.map((f, i) => `<text x="${panelX + 10}" y="${270 + nameLines.length * 44 + i * 36}" font-family="${SANS}" font-weight="500" font-size="20" fill="rgba(255,255,255,0.85)">• ${this._esc(this._truncate(f, 22))}</text>`).join('')}
         ${data.discount ? this._burst(panelX + 70, 620, 62, data.discountLabel, 'OFF', { fill: colors.primary, ring: '#ffffff' }) : ''}
         ${this._priceTag(panelX + (data.discount ? 150 : 10), 585, data, { bg: 'rgba(255,255,255,0.12)', accent: colors.accent, align: 'start', width: data.discount ? 180 : 300, compact: true })}
         ${this._cta(panelX + (W - panelX - 50) / 2, 750, 'ORDER NOW', colors, { width: 280 })}
@@ -533,7 +536,7 @@ class SharpCompositorService {
       <g transform="translate(${cx}, ${cy})" filter="url(#softShadow)">
         <rect x="${-width / 2}" y="-30" width="${width}" height="60" rx="30" fill="url(#ctaGrad)" stroke="rgba(255,255,255,0.5)" stroke-width="1.5" />
         ${colors.primary === '#ffffff' ? `<rect x="${-width / 2}" y="-30" width="${width}" height="60" rx="30" fill="#ffffff" />` : ''}
-        <text x="0" y="8" font-family="${SANS}" font-weight="900" font-size="22" fill="${text}" text-anchor="middle" letter-spacing="2">${this._esc(label)} ➜</text>
+        <text x="0" y="8" font-family="${SANS}" font-weight="900" font-size="22" fill="${text}" text-anchor="middle" letter-spacing="2">${this._esc(label)}</text>
       </g>`;
   }
 
@@ -595,14 +598,14 @@ class SharpCompositorService {
   // Helpers
   // ---------------------------------------------------------------------------
 
-  _normalizeProductData(productData) {
+  _normalizeProductData(productData, { minimal = false } = {}) {
     const str = (v) => (v === undefined || v === null ? '' : String(v).trim());
-    const features = (productData.features || []).map(str).filter(Boolean);
+    const features = minimal ? [] : (productData.features || []).map(str).filter(Boolean);
     const discount = str(productData.discount);
     return {
       productName: str(productData.productName) || 'Product',
       category: str(productData.category) || 'Featured',
-      headline: str(productData.marketingHeadline) || `Exclusive ${str(productData.productName)}`,
+      headline: minimal ? '' : str(productData.marketingHeadline) || `Exclusive ${str(productData.productName)}`,
       features,
       featuresLine: features.slice(0, 3).map((f) => this._truncate(f, 24)).join('   •   '),
       price: str(productData.price),

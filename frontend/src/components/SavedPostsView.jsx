@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { postService } from '../services/postService';
 import { useAuth } from '../context/AuthContext';
+import { facebookPostUrl, openPostOnCardClick } from '../utils/facebookLinks';
 
 export default function SavedPostsView({ userEmail, onNavigateToGenerator }) {
   const navigate = useNavigate();
@@ -198,6 +199,7 @@ export default function SavedPostsView({ userEmail, onNavigateToGenerator }) {
             const isSyncing = syncingId === postId || (post.facebookPostId && syncingId === post.facebookPostId);
 
             const hasFbId = Boolean(post.facebookPostId && String(post.facebookPostId).trim());
+            const fbUrl = facebookPostUrl(post);
             const reactions = post.reactionsCount ?? post.likesCount ?? 0;
             const comments = post.commentsCount ?? 0;
             const replies = post.repliesCount ?? 0;
@@ -206,7 +208,9 @@ export default function SavedPostsView({ userEmail, onNavigateToGenerator }) {
             return (
               <div
                 key={postId}
-                className="p-5 rounded-2xl bg-white/5 backdrop-blur-md border border-white/10 hover:border-white/40 hover:shadow-[0_0_15px_rgba(255,255,255,0.1)] transition-all duration-300 space-y-4"
+                onClick={openPostOnCardClick(fbUrl)}
+                title={fbUrl ? 'Open this post on Facebook' : undefined}
+                className={`p-5 rounded-2xl bg-white/5 backdrop-blur-md border border-white/10 hover:border-white/40 hover:shadow-[0_0_15px_rgba(255,255,255,0.1)] transition-all duration-300 space-y-4 ${fbUrl ? 'cursor-pointer' : ''}`}
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/10">
                   <div className="space-y-1">
@@ -260,11 +264,18 @@ export default function SavedPostsView({ userEmail, onNavigateToGenerator }) {
                         </div>
                       )}
 
-                      <div className="absolute top-2.5 left-2.5 pointer-events-none">
-                        <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase bg-slate-900/80 backdrop-blur-md text-amber-300 border border-white/15">
-                          Amar bazar
-                        </span>
-                      </div>
+                      {(post.facebookPageName || post.facebookPageId) && (
+                        <div className="absolute top-2.5 left-2.5 pointer-events-none">
+                          <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase bg-slate-900/80 backdrop-blur-md text-amber-300 border border-white/15">
+                            {post.facebookPageName || pageNameFor(post.facebookPageId)}
+                          </span>
+                        </div>
+                      )}
+                      {fbUrl && (
+                        <div className="absolute bottom-2.5 right-2.5 pointer-events-none opacity-0 group-hover:opacity-100 transition">
+                          <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-blue-600 text-white shadow">View on Facebook ↗</span>
+                        </div>
+                      )}
                     </div>
 
                     <button
@@ -346,7 +357,15 @@ export default function SavedPostsView({ userEmail, onNavigateToGenerator }) {
                         <div className="flex items-center gap-1.5 truncate">
                           <span className="text-slate-500">FB Post ID:</span>
                           {hasFbId ? (
-                            <span className="text-blue-300 font-semibold truncate select-all">{post.facebookPostId}</span>
+                            <a
+                              href={fbUrl || undefined}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-blue-300 font-semibold truncate hover:underline"
+                              title="Open on Facebook"
+                            >
+                              {post.facebookPostId} ↗
+                            </a>
                           ) : (
                             <span className="text-amber-400/80 italic">Unpublished / Local Draft</span>
                           )}

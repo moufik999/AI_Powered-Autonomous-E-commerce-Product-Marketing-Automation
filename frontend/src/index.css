@@ -24,3 +24,56 @@
 .thumbs-up-pop {
   animation: thumbsUpPop 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
 }
+/* ───────────────────────────────────────────────────────────────
+   Light-mode readability
+   Many views were designed dark-first (text-white, bg-white/5,
+   bg-slate-950 …) without `dark:` variants. When the light theme is
+   on, remap those dark surfaces and light text inside the main panel
+   so everything stays readable. Coloured buttons/badges keep white text.
+   ─────────────────────────────────────────────────────────────── */
+html:not(.dark) main :is(
+  [class~="bg-white/5"], [class~="bg-white/10"], [class~="bg-white/[0.03]"],
+  [class~="bg-black/20"], [class~="bg-black/30"], [class~="bg-black/40"]
+) { background-color: #f8fafc; }
+
+html:not(.dark) main :is(
+  [class~="bg-slate-950"], [class~="bg-slate-950/60"], [class~="bg-slate-950/70"], [class~="bg-slate-950/80"],
+  [class~="bg-slate-900"], [class~="bg-slate-900/80"], [class~="bg-slate-900/85"], [class~="bg-slate-900/90"],
+  [class~="bg-slate-800"], [class~="bg-slate-800/80"], [class~="bg-zinc-900"], [class~="bg-zinc-950"],
+  [class~="bg-black/50"], [class~="bg-black/60"], [class~="bg-black/75"], [class~="bg-black/80"]
+) { background-color: #ffffff; }
+
+html:not(.dark) main :is([class~="bg-slate-700"], [class~="bg-white/20"]) { background-color: #e2e8f0; }
+
+html:not(.dark) main :is(
+  [class~="border-white/5"], [class~="border-white/10"], [class~="border-white/15"], [class~="border-white/20"],
+  [class~="border-slate-800"], [class~="border-slate-800/80"], [class~="border-slate-700"],
+  [class~="border-slate-700/60"], [class~="border-slate-700/80"]
+) { border-color: #e2e8f0; }
+html:not(.dark) main [class~="border-white/40"] { border-color: #cbd5e1; }
+
+html:not(.dark) main :is([class~="text-white"], [class~="text-white/80"], [class~="text-white/70"]) { color: #0f172a; }
+html:not(.dark) main :is([class~="text-slate-100"], [class~="text-slate-200"], [class~="text-slate-300"],
+  [class~="text-gray-100"], [class~="text-gray-200"], [class~="text-gray-300"]) { color: #334155; }
+html:not(.dark) main :is([class~="text-slate-400"], [class~="text-gray-400"]) { color: #475569; }
+html:not(.dark) main :is([class~="text-slate-500"], [class~="text-slate-600"], [class~="text-gray-500"]) { color: #64748b; }
+
+html:not(.dark) main :is([class~="text-amber-200"], [class~="text-amber-300"], [class~="text-amber-400"], [class~="text-yellow-300"]) { color: #b45309; }
+html:not(.dark) main :is([class~="text-blue-200"], [class~="text-blue-300"], [class~="text-blue-400"], [class~="text-sky-300"], [class~="text-cyan-300"]) { color: #1d4ed8; }
+html:not(.dark) main :is([class~="text-emerald-300"], [class~="text-emerald-400"], [class~="text-green-300"], [class~="text-green-400"], [class~="text-teal-300"]) { color: #047857; }
+html:not(.dark) main :is([class~="text-rose-300"], [class~="text-rose-400"], [class~="text-red-300"], [class~="text-red-400"], [class~="text-pink-300"]) { color: #be123c; }
+html:not(.dark) main :is([class~="text-purple-300"], [class~="text-purple-400"], [class~="text-indigo-300"], [class~="text-indigo-400"], [class~="text-violet-300"]) { color: #6d28d9; }
+
+/* Keep white text on solid / gradient coloured buttons and badges (and their children). */
+html:not(.dark) main :is(
+  [class*="from-"], [class*="bg-blue-5"], [class*="bg-blue-6"], [class*="bg-blue-7"],
+  [class*="bg-indigo-5"], [class*="bg-indigo-6"], [class*="bg-indigo-7"],
+  [class*="bg-emerald-5"], [class*="bg-emerald-6"], [class*="bg-green-6"], [class*="bg-teal-6"],
+  [class*="bg-purple-6"], [class*="bg-violet-6"], [class*="bg-rose-6"], [class*="bg-red-6"], [class*="bg-red-5"]
+):is([class~="text-white"], [class~="text-white/80"], [class~="text-white/70"]),
+html:not(.dark) main :is(
+  [class*="from-"], [class*="bg-blue-5"], [class*="bg-blue-6"], [class*="bg-blue-7"],
+  [class*="bg-indigo-5"], [class*="bg-indigo-6"], [class*="bg-indigo-7"],
+  [class*="bg-emerald-5"], [class*="bg-emerald-6"], [class*="bg-green-6"], [class*="bg-teal-6"],
+  [class*="bg-purple-6"], [class*="bg-violet-6"], [class*="bg-rose-6"], [class*="bg-red-6"], [class*="bg-red-5"]
+) :is([class~="text-white"], [class~="text-white/80"], [class~="text-white/70"]) { color: #ffffff; }

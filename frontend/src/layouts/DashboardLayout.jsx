@@ -18,9 +18,20 @@ import { FaLightbulb, FaRegLightbulb } from 'react-icons/fa';
 import HamburgerMenu from '../components/HamburgerMenu';
 
 export default function DashboardLayout({ userEmail, onSignOut }) {
-  const [theme, setTheme] = useState('dark');
+  const [theme, setTheme] = useState(() => {
+    try {
+      return localStorage.getItem('theme') === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
 
   useEffect(() => {
+    try {
+      localStorage.setItem('theme', theme);
+    } catch {
+      /* storage unavailable: theme just won't persist */
+    }
     if (theme === 'dark') {
       document.documentElement.classList.add('dark');
     } else {

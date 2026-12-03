@@ -8,6 +8,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { postService } from '../services/postService';
 import ScheduleTimePicker from './ScheduleTimePicker';
+import { facebookPostUrl } from '../utils/facebookLinks';
 
 const pad = (n) => String(n).padStart(2, '0');
 const toLocalInputValue = (date) => {
@@ -87,6 +88,16 @@ function ScheduledPostCard({ post, onChanged }) {
             🗓️ {new Date(post.scheduledAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short', hour12: true })}
           </span>
           <span className="text-xs text-gray-600 dark:text-slate-400">→ {post.facebookPageName || 'Facebook Page'}</span>
+          {post.status === 'published' && facebookPostUrl(post) && (
+            <a
+              href={facebookPostUrl(post)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-xs font-bold text-blue-600 dark:text-blue-300 hover:underline"
+            >
+              View on Facebook ↗
+            </a>
+          )}
           {post.status === 'scheduled' && (
             <span className="text-[10px] text-gray-500 dark:text-slate-400">
               {post.scheduleMode === 'facebook' ? '(scheduled on Facebook)' : '(auto-post by server)'}
