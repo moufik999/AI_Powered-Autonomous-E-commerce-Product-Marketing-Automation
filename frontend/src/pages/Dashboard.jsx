@@ -128,42 +128,113 @@ function StatTile({ label, value, change, before, hint }) {
   );
 }
 
-const REPORT_ROWS = [
-  { key: 'posts', label: 'Posts published' },
-  { key: 'reactions', label: 'Reactions' },
-  { key: 'comments', label: 'Comments' },
-  { key: 'shares', label: 'Shares' },
-  { key: 'avgEngagement', label: 'Engagement per post' }
-];
 
-/** Plain-language comparison of this period with the one before it. */
-function PeriodReport({ totals, previous, days }) {
+const readLang = () => {
+  try { return localStorage.getItem('aiReportLang') === 'bn' ? 'bn' : 'en'; } catch { return 'en'; }
+};
+
+/** AI-written comparison of this period with the one before it. */
+function PeriodReport({ totals, previous, days, pageId, reloadKey }) {
+  const [lang, setLang] = useState(readLang);
+  const [report, setReport] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [nonce, setNonce] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    setError('');
+    analyticsService
+      .getAiReport({ pageId, days, lang, fresh: nonce > 0 })
+      .then((res) => { if (alive) setReport(res?.data || null); })
+      .catch((err) => { if (alive) setError(err?.message || 'Could not create the report.'); })
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, [pageId, days, lang, nonce, reloadKey]);
+
+  const pickLang = (l) => {
+    setLang(l);
+    try { localStorage.setItem('aiReportLang', l); } catch { /* ignore */ }
+  };
+
   const overall = pctVs(totals.engagement, previous.engagement);
-  const verdict =
-    overall > 0
-      ? `Your Page is doing better: total engagement is up ${Math.abs(overall)}%.`
-      : overall < 0
-        ? `Your Page is doing worse: total engagement is down ${Math.abs(overall)}%.`
-        : 'Total engagement is the same as before.';
+  const verdictCls =
+    report?.verdict === 'better' ? changeCls(1) : report?.verdict === 'worse' ? changeCls(-1) : changeCls(overall);
+  const langBtn = (l, label) => (
+    <button
+      type="button"
+      onClick={() => pickLang(l)}
+      className={`px-2.5 py-1 text-xs font-semibold rounded-md ${lang === l ? 'bg-indigo-600 text-white' : 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/10'}`}
+    >
+      {label}
+    </button>
+  );
+
   return (
     <section className={`${card} p-5`}>
-      <h2 className={sectionTitle}>Last {days} days vs the {days} days before</h2>
-      <p className={`mt-2 text-base font-bold ${changeCls(overall)}`}>{verdict}</p>
-      <div className="mt-4 grid gap-x-8 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
-        {REPORT_ROWS.map((r) => {
-          const now = totals[r.key] || 0;
-          const before = previous[r.key] || 0;
-          const change = pctVs(now, before);
-          return (
-            <div key={r.key} className="flex items-baseline justify-between gap-3 text-sm border-b border-gray-100 dark:border-white/5 py-1.5">
-              <span className="text-gray-700 dark:text-gray-300">{r.label}</span>
-              <span className="tabular-nums text-gray-900 dark:text-white whitespace-nowrap">
-                {fmt(before)} → <b>{fmt(now)}</b> <span className={`font-bold ${changeCls(change)}`}>{signed(change)}</span>
-              </span>
-            </div>
-          );
-        })}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className={sectionTitle}>AI report: last {days} days vs the {days} days before</h2>
+          <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+            {loading
+              ? 'Analysing your Page...'
+              : report?.source === 'ai'
+                ? `Written by AI from your post data${report.generatedAt ? `, ${new Date(report.generatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}`
+                : report
+                  ? 'AI is not available right now, showing an automatic summary'
+                  : ''}
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="inline-flex rounded-lg border border-gray-200 dark:border-white/10 p-0.5">
+            {langBtn('en', 'English')}
+            {langBtn('bn', 'বাংলা')}
+          </div>
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => setNonce((n) => n + 1)}
+            className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-gray-200 dark:border-white/10 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5 disabled:opacity-50"
+          >
+            {loading ? 'Writing...' : 'New report'}
+          </button>
+        </div>
       </div>
+
+      {loading && !report && (
+        <div className="mt-4 space-y-2 animate-pulse">
+          <div className="h-5 w-3/4 rounded bg-gray-200 dark:bg-white/10" />
+          <div className="h-4 w-full rounded bg-gray-100 dark:bg-white/5" />
+          <div className="h-4 w-5/6 rounded bg-gray-100 dark:bg-white/5" />
+        </div>
+      )}
+      {error && !loading && <p className="mt-3 text-sm text-rose-700 dark:text-rose-400">{error}</p>}
+
+      {report && (
+        <div className={loading ? 'opacity-50 transition-opacity' : 'transition-opacity'}>
+          <p className={`mt-3 text-base font-bold ${verdictCls}`}>{report.headline}</p>
+          {report.summary && <p className="mt-2 text-sm leading-relaxed text-gray-800 dark:text-gray-200">{report.summary}</p>}
+          <div className="mt-4 grid gap-5 md:grid-cols-2">
+            {report.highlights?.length > 0 && (
+              <div>
+                <h3 className="text-sm font-bold text-gray-900 dark:text-white">{lang === 'bn' ? 'আগে বনাম এখন' : 'Before vs now'}</h3>
+                <ul className="mt-2 space-y-1.5 text-sm text-gray-800 dark:text-gray-200 list-disc pl-5">
+                  {report.highlights.map((h, i) => <li key={i}>{h}</li>)}
+                </ul>
+              </div>
+            )}
+            {report.suggestions?.length > 0 && (
+              <div>
+                <h3 className="text-sm font-bold text-gray-900 dark:text-white">{lang === 'bn' ? 'এরপর কী করবেন' : 'What to do next'}</h3>
+                <ul className="mt-2 space-y-1.5 text-sm text-gray-800 dark:text-gray-200 list-disc pl-5">
+                  {report.suggestions.map((h, i) => <li key={i}>{h}</li>)}
+                </ul>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </section>
   );
 }
@@ -651,7 +722,7 @@ export default function Dashboard() {
               }
             />
           </div>
-          <PeriodReport totals={t} previous={prev} days={days} />
+          <PeriodReport totals={t} previous={prev} days={days} pageId={pageId} reloadKey={overview?.to} />
 
           {!hasPosts && (
             <div className={`${card} p-6 text-center`}>

@@ -23,3 +23,14 @@ Menu → **Dashboard** (`/dashboard`; `/analytics` redirects there). Analytics i
 `read_insights` is now in the default OAuth scopes (with `pages_read_engagement`). Users who connected Facebook before this change must **reconnect Facebook** once to grant it. Without it the dashboard still works; only the Page insights section shows a notice.
 
 Meta removed `page_impressions*` / `page_fans*` in Nov 2025, so this uses `page_media_view`, `page_total_media_view_unique`, `page_daily_follows_unique`, `page_daily_unfollows_unique`, `followers_count`, and `post_media_view` / `post_total_media_view_unique` / `post_clicks`. Each metric is requested separately, so one unavailable metric does not break the page.
+
+## AI period report
+
+`GET /api/analytics/ai-report?days=7|30|90&pageId=&tz=&lang=en|bn[&fresh=1]`
+
+Compares the selected period with the period of the same length before it and asks Gemini
+(`GEMINI_API_KEY`, `GEMINI_MODEL`) to write a short report: a headline (better / worse / same),
+a summary of what changed and why, before-vs-now highlights and suggestions. Reports are cached
+in memory for 30 minutes while the numbers are unchanged; `fresh=1` forces a new one. When Gemini
+is not configured or fails, a rule-based report is returned with `source: "rules"`.
+The dashboard shows it under the KPI tiles with an English / Bangla switch.

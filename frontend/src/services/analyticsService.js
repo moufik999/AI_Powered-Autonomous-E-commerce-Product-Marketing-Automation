@@ -8,6 +8,8 @@ const query = ({ pageId = '', days = 30 } = {}) => {
 
 export const analyticsService = {
   getOverview: (opts) => request(`/analytics/overview?${query(opts)}`, { method: 'GET', cache: 'no-store' }),
+  getAiReport: ({ lang = 'en', fresh = false, ...opts } = {}) =>
+    request(`/analytics/ai-report?${query(opts)}&lang=${lang}${fresh ? '&fresh=1' : ''}`, { method: 'GET', cache: 'no-store' }),
   getPageInsights: (opts) => request(`/analytics/page-insights?${query(opts)}`, { method: 'GET', cache: 'no-store' }),
   refreshStats: ({ pageId = '' } = {}) =>
     request('/analytics/refresh', { method: 'POST', body: JSON.stringify({ pageId }) })

@@ -3,6 +3,7 @@
  */
 
 const analyticsService = require('../services/analyticsService');
+const analyticsReportService = require('../services/analyticsReportService');
 const facebookPageService = require('../services/facebookPageService');
 const { asyncHandler } = require('../middleware/errorMiddleware');
 const { successResponse, errorResponse } = require('../utils/apiResponse');
@@ -55,4 +56,18 @@ exports.refreshStats = asyncHandler(async (req, res) => {
     message: `Updated stats for ${data.updated} of ${data.checked} posts.`,
     data
   });
+});
+
+exports.getAiReport = asyncHandler(async (req, res) => {
+  const pageId = await checkPage(req, res);
+  if (pageId === null) return undefined;
+  const data = await analyticsReportService.periodReport(req.user, {
+    pageId,
+    days: req.query.days,
+    tz: req.query.tz,
+    lang: req.query.lang,
+    fresh: req.query.fresh === '1'
+  });
+  noStore(res);
+  return successResponse(res, { statusCode: 200, data });
 });
