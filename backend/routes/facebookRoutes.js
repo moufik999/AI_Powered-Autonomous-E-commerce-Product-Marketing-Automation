@@ -14,6 +14,9 @@ router.post('/publish', protect, facebookController.publish);
 // Check the logged-in user's Facebook Page connection status
 router.get('/status', protect, facebookController.getPageStatus);
 
+// Token expiry, permissions, Meta API usage and recent failed calls
+router.get('/connection-health', protect, facebookController.getConnectionHealth);
+
 // Get the logged-in user's Facebook publishing history
 router.get('/history', protect, facebookController.getPublishedHistory);
 

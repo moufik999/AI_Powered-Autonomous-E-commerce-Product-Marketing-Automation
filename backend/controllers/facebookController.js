@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const connectDB = require('../config/db');
 const facebookPageService = require('../services/facebookPageService');
 const publishService = require('../services/publishService');
+const connectionHealthService = require('../services/connectionHealthService');
 const autoReplyService = require('../services/autoReplyService');
 const facebookConfig = require('../config/facebook');
 const MarketingContent = require('../models/MarketingContent');
@@ -54,6 +55,13 @@ exports.getPageStatus = asyncHandler(async (req, res) => {
           : 'Continue with Facebook to connect your Pages.'
     }
   });
+});
+
+// Token expiry, Page tokens, permissions, Meta API usage and recent failed calls
+exports.getConnectionHealth = asyncHandler(async (req, res) => {
+  const fresh = ['1', 'true'].includes(String(req.query.fresh || ''));
+  const data = await connectionHealthService.getHealth(req.user._id, { fresh });
+  return successResponse(res, { statusCode: 200, data });
 });
 
 // List the logged-in user's connected Facebook Pages (no tokens)

@@ -80,6 +80,13 @@ const userSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    // Last Connection Health result (token, permissions, API usage), reused for a few minutes
+    // so the sidebar reminder does not spend Graph API calls on every page change
+    facebookHealthCache: {
+      type: mongoose.Schema.Types.Mixed,
+      select: false,
+      default: null,
+    },
     // One-time nonce for the short-lived OAuth exchange code (prevents code replay)
     oauthExchangeNonce: {
       type: String,

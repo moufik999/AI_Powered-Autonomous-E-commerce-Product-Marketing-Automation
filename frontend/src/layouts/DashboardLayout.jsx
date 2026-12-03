@@ -17,6 +17,8 @@ import { Outlet, useLocation } from 'react-router-dom';
 import { FaLightbulb, FaRegLightbulb } from 'react-icons/fa';
 import HamburgerMenu from '../components/HamburgerMenu';
 import { analyticsService } from '../services/analyticsService';
+import { facebookService } from '../services/facebookService';
+import { reconnectLevel } from '../utils/connectionHealth';
 
 export default function DashboardLayout({ userEmail, onSignOut }) {
   const [theme, setTheme] = useState(() => {
@@ -61,6 +63,21 @@ export default function DashboardLayout({ userEmail, onSignOut }) {
     return () => { alive = false; window.removeEventListener('repost-suggestions-changed', load); };
   }, [location.pathname]);
 
+  // Facebook reconnect reminder: turns the Connection Health menu item amber
+  // when the login ends within 7 days and red once it (or a Page) stops working.
+  const [healthAlert, setHealthAlert] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      facebookService
+        .getConnectionHealth()
+        .then((res) => { if (alive) setHealthAlert(reconnectLevel(res?.data)); })
+        .catch(() => {});
+    load();
+    window.addEventListener('connection-health-changed', load);
+    return () => { alive = false; window.removeEventListener('connection-health-changed', load); };
+  }, [location.pathname]);
+
   const toggleTheme = () => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   };
@@ -81,6 +98,7 @@ export default function DashboardLayout({ userEmail, onSignOut }) {
             <line x1="3" y1="11" x2="19" y2="11" />
             <line x1="3" y1="16" x2="19" y2="16" />
           </svg>
+          {healthAlert && <span className={`absolute top-1.5 left-1.5 w-2.5 h-2.5 rounded-full ring-2 ring-[#F8F7F4] dark:ring-black ${healthAlert === 'bad' ? 'bg-rose-600' : 'bg-amber-500'}`} />}
           {repostCount > 0 && <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-rose-600 ring-2 ring-[#F8F7F4] dark:ring-black" />}
         </button>
         <span className="font-black tracking-tight text-gray-900 dark:text-white">OmniMarket AI</span>
@@ -97,7 +115,7 @@ export default function DashboardLayout({ userEmail, onSignOut }) {
           menuOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <HamburgerMenu onSignOut={onSignOut} onClose={() => setMenuOpen(false)} badges={{ dashboard: repostCount }} />
+        <HamburgerMenu onSignOut={onSignOut} onClose={() => setMenuOpen(false)} badges={{ dashboard: repostCount }} alerts={{ 'connection-health': healthAlert }} />
       </aside>
 
       {/* ── Pull-String Lightbulb Button (Top-Right, unchanged) ───────────── */}
