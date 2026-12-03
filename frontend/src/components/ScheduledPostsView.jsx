@@ -149,7 +149,7 @@ function ScheduledPostCard({ post, onChanged }) {
             ) : (
               <>
                 <button type="button" onClick={() => setEditing(true)} disabled={busy} className="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold">
-                  ✏️ Edit
+                  Edit
                 </button>
                 <button type="button" onClick={cancel} disabled={busy} className="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold disabled:opacity-60">
                   {busy ? 'Cancelling...' : '✕ Cancel post'}
@@ -207,7 +207,7 @@ export default function ScheduledPostsView() {
           onClick={() => navigate('/generate')}
           className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-xs font-bold shadow-md"
         >
-          🗓️ Schedule a new post
+          Schedule a new post
         </button>
       </div>
 

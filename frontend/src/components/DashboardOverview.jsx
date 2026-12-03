@@ -123,7 +123,7 @@ export default function DashboardOverview({ onNavigate, userEmail }) {
             onClick={() => onNavigate('rag-generator')}
             className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-sm shadow-lg shadow-blue-500/25 transition transform active:scale-95"
           >
-            Create New Campaign ⚡
+            Create New Campaign
           </button>
         </div>
       </div>

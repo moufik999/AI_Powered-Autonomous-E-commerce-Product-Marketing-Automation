@@ -88,13 +88,13 @@ const RAGPostGenerator = () => {
   const [layoutStyle, setLayoutStyle] = useState('auto');
 
   // Posting option: 'preview' (generate only), 'now' (generate + publish), 'schedule' (generate + schedule)
-  const [postMode, setPostMode] = useState('preview');
   const [scheduleAt, setScheduleAt] = useState(defaultScheduleValue);
   const [scheduling, setScheduling] = useState(false);
   const [previewScheduleOpen, setPreviewScheduleOpen] = useState(false);
   const [actionMessage, setActionMessage] = useState({ type: '', text: '' });
 
   const fileInputRef = useRef(null);
+  const previewRef = useRef(null);
 
   // Process Real Product Photo into Transparent Cutout
   useEffect(() => {
@@ -204,14 +204,7 @@ const RAGPostGenerator = () => {
     if (!productName.trim() || !category.trim()) return;
     setActionMessage({ type: '', text: '' });
 
-    if (postMode !== 'preview' && !requirePage()) return;
-    if (postMode === 'schedule') {
-      const problem = validateScheduleValue(scheduleAt);
-      if (problem) {
-        setActionMessage({ type: 'error', text: problem });
-        return;
-      }
-    }
+    setPreviewScheduleOpen(false);
 
     const [generatedPosts, photocard] = await Promise.all([
       generatePostText(null, { pageId: selectedPage?.pageId }),
@@ -237,11 +230,8 @@ const RAGPostGenerator = () => {
       }
     }
 
-    if (!caption) return;
-    if (postMode === 'now') {
-      await handlePublishClick(caption, 0, photocard?.finalImageUrl);
-    } else if (postMode === 'schedule') {
-      await handleSchedule(caption, photocard?.finalImageUrl, scheduleAt);
+    if (caption) {
+      setTimeout(() => previewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
     }
   };
 
@@ -379,11 +369,6 @@ const RAGPostGenerator = () => {
         <h2 className="text-2xl font-extrabold text-gray-900 tracking-tight">
           Generate Market Post
         </h2>
-        {photocardResult?.template && (
-          <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
-            <span>✨</span> {photocardResult.template.category} Studio Active
-          </span>
-        )}
       </div>
 
       {/* Error Feedback Banner */}
@@ -475,7 +460,7 @@ const RAGPostGenerator = () => {
           <textarea
             value={details}
             onChange={(e) => setDetails(e.target.value)}
-            placeholder="Write key specifications, features, or promotional instructions for Gemini & DALL-E..."
+            placeholder="Key features or offer details"
             className="w-full p-4 border border-gray-300 rounded-xl text-gray-900 bg-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm transition"
             rows="3"
           />
@@ -484,7 +469,7 @@ const RAGPostGenerator = () => {
         {/* Row 4: Real Product Photo Upload */}
         <div className="pt-1">
           <label className="block text-xs font-bold text-gray-700 uppercase tracking-wide mb-1.5">
-            Real Product Photo <span className="text-gray-400 font-normal">(Cut out & composited onto AI 3D stage)</span>
+            Real Product Photo <span className="text-gray-400 font-normal">(Optional)</span>
           </label>
 
           {!imagePreviewUrl ? (
@@ -514,9 +499,6 @@ const RAGPostGenerator = () => {
               <p className="text-sm font-semibold text-gray-800">
                 Drag & drop your real product photo here, or <span className="text-blue-600 underline">browse file</span>
               </p>
-              <p className="text-xs text-gray-400 mt-1">
-                Background will be cleanly removed so the real product sits flush on the 3D podium.
-              </p>
 
               <div className="mt-4 pt-3 border-t border-gray-100 flex items-center gap-2 max-w-md mx-auto" onClick={(e) => e.stopPropagation()}>
                 <span className="text-xs text-gray-400 font-semibold">Or Image URL:</span>
@@ -539,7 +521,7 @@ const RAGPostGenerator = () => {
                 <div>
                   <p className="text-xs font-bold text-gray-800">Real Product Photo Loaded</p>
                   <p className="text-[11px] text-emerald-600 font-semibold">
-                    {processingImage ? 'Isolating product & removing background...' : '✓ Cutout ready for 3D stage compositing'}
+                    {processingImage ? 'Removing background...' : 'Ready'}
                   </p>
                 </div>
               </div>
@@ -548,7 +530,7 @@ const RAGPostGenerator = () => {
                 onClick={clearImage}
                 className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold rounded-xl border border-rose-200 transition"
               >
-                Change Photo ✕
+                Change Photo
               </button>
             </div>
           )}
@@ -573,55 +555,10 @@ const RAGPostGenerator = () => {
                     : 'bg-white border-gray-300 text-gray-700 hover:border-indigo-400'
                 }`}
               >
-                {l.id === 'auto' ? '🎲 ' : ''}{l.name}
+                {l.name}
               </button>
             ))}
           </div>
-        </div>
-
-        {/* Posting option: preview only, Direct Post, or Schedule Post */}
-        <div className="pt-2 border-t border-gray-100">
-          <label className="block text-xs font-bold text-gray-700 uppercase tracking-wide mb-1.5">
-            Posting Option
-          </label>
-          <div className="grid grid-cols-3 gap-2">
-            {[
-              { id: 'preview', label: '👀 Preview only' },
-              { id: 'now', label: '🚀 Direct Post' },
-              { id: 'schedule', label: '🗓️ Schedule Post' }
-            ].map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setPostMode(opt.id)}
-                className={`px-3 py-2.5 rounded-xl border text-xs font-bold transition ${
-                  postMode === opt.id
-                    ? 'bg-blue-600 border-blue-600 text-white shadow-md'
-                    : 'bg-white border-gray-300 text-gray-700 hover:border-blue-400'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
-          {postMode === 'schedule' && (
-            <div className="mt-3 p-3 rounded-xl bg-indigo-50 border border-indigo-200 flex flex-col sm:flex-row sm:items-center gap-2">
-              <label className="text-xs font-bold text-indigo-900 whitespace-nowrap">
-                Publish on:
-              </label>
-              <ScheduleTimePicker value={scheduleAt} onChange={setScheduleAt} className="flex-1" />
-              <span className="text-[11px] text-indigo-700">
-                Your local time{selectedPage ? ` · ${selectedPage.name}` : ''}
-              </span>
-            </div>
-          )}
-
-          {postMode !== 'preview' && !selectedPage && (
-            <p className="mt-2 text-[11px] font-semibold text-amber-700">
-              Select a Facebook Page in My Profile first. Posts go to that Page.
-            </p>
-          )}
         </div>
 
         {/* Primary Generate / Post / Schedule Button */}
@@ -644,14 +581,60 @@ const RAGPostGenerator = () => {
                     : `Publishing to ${selectedPage?.name || 'your Page'}...`}
               </span>
             </>
-          ) : postMode === 'now' ? (
-            <span>Generate & Post Now 🚀</span>
-          ) : postMode === 'schedule' ? (
-            <span>Generate & Schedule Post 🗓️</span>
           ) : (
-            <span>Generate Post ✨</span>
+            <span>{posts.length > 0 ? 'Generate Again' : 'Generate Post'}</span>
           )}
         </button>
+
+        {/* After generating: Preview / Direct Post / Schedule Post */}
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={() => previewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            disabled={posts.length === 0}
+            className="px-3 py-2.5 rounded-xl border text-xs font-bold transition bg-white border-gray-300 text-gray-700 hover:border-blue-400 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            Preview
+          </button>
+          <button
+            type="button"
+            onClick={() => handlePublishClick(posts[0]?.caption, 0)}
+            disabled={posts.length === 0 || publishing || scheduling}
+            className="px-3 py-2.5 rounded-xl border text-xs font-bold transition bg-blue-600 border-blue-600 text-white hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            {publishing ? 'Posting...' : 'Direct Post'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setPreviewScheduleOpen((v) => !v)}
+            disabled={posts.length === 0 || publishing || scheduling}
+            className={`px-3 py-2.5 rounded-xl border text-xs font-bold transition disabled:opacity-40 disabled:cursor-not-allowed ${
+              previewScheduleOpen ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-indigo-300 text-indigo-700 hover:bg-indigo-50'
+            }`}
+          >
+            Schedule Post
+          </button>
+        </div>
+
+        {posts.length > 0 && !selectedPage && (
+          <p className="text-[11px] font-semibold text-amber-700">
+            Select a Facebook Page in My Profile first. Posts go to that Page.
+          </p>
+        )}
+
+        {previewScheduleOpen && posts.length > 0 && (
+          <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 flex flex-col gap-3">
+            <ScheduleTimePicker value={scheduleAt} onChange={setScheduleAt} />
+            <button
+              type="button"
+              onClick={() => handleSchedule(posts[0]?.caption, photocardResult?.finalImageUrl, scheduleAt)}
+              disabled={scheduling}
+              className="self-start px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold disabled:opacity-60"
+            >
+              {scheduling ? 'Scheduling...' : `Confirm schedule${selectedPage ? ` on ${selectedPage.name}` : ''}`}
+            </button>
+          </div>
+        )}
 
         {actionMessage.text && (
           <div
@@ -677,9 +660,9 @@ const RAGPostGenerator = () => {
 
       {/* 3. Generated Marketing Post Preview Section */}
       {posts.length > 0 && (
-        <div className="mt-8 space-y-6">
+        <div ref={previewRef} className="mt-8 space-y-6 scroll-mt-4">
           <h3 className="text-sm font-bold text-gray-800 uppercase tracking-wide">
-            GENERATED MARKETING POST PREVIEW
+            Preview
           </h3>
 
           {posts.map((post, index) => (
@@ -687,19 +670,6 @@ const RAGPostGenerator = () => {
               key={index}
               className="p-5 sm:p-6 border border-gray-200 rounded-3xl bg-gray-50/80 shadow-md space-y-5"
             >
-              {/* Header Row: Target Page & Status Badge */}
-              <div className="flex items-center justify-between pb-3 border-b border-gray-200/80">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-blue-600" />
-                  <span className="text-xs font-bold text-gray-700">
-                    Target: {post.platform || 'Facebook'} Page
-                  </span>
-                </div>
-                <span className="text-[11px] font-semibold text-emerald-600 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-100">
-                  Ready to Publish
-                </span>
-              </div>
-
               {/* Dynamic Post Caption */}
               <div className="p-4 bg-white rounded-2xl border border-gray-200 text-gray-800 text-sm whitespace-pre-wrap leading-relaxed shadow-sm">
                 {post.caption}
@@ -709,17 +679,12 @@ const RAGPostGenerator = () => {
               <div className="pt-2">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-extrabold text-gray-700 uppercase tracking-wide flex items-center gap-1.5">
-                      <span>📸</span> AI Dynamic Photocard:
+                    <span className="text-xs font-extrabold text-gray-700 uppercase tracking-wide">
+                      Photocard
                     </span>
                     {photocardResult?.layout && (
                       <span className="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-indigo-100/70 text-indigo-800">
                         {photocardResult.layout.name}
-                      </span>
-                    )}
-                    {photocardResult?.template && (
-                      <span className="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-blue-100/70 text-blue-800">
-                        {photocardResult.template.templateName}
                       </span>
                     )}
                   </div>
@@ -744,23 +709,6 @@ const RAGPostGenerator = () => {
                   )}
                 </div>
 
-                {/* Selected Template & Background Style Pill */}
-                {photocardResult?.template && (
-                  <div className="mb-3 p-2.5 bg-slate-100/90 rounded-xl text-[11px] text-slate-700 flex items-center justify-between">
-                    <div>
-                      <span className="font-bold text-slate-900">Background Stage:</span>{' '}
-                      <span>{photocardResult.template.backgroundStyle}</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowBackgroundOnly(!showBackgroundOnly)}
-                      className="ml-2 font-bold text-blue-600 hover:text-blue-800 underline text-[11px] whitespace-nowrap"
-                    >
-                      {showBackgroundOnly ? 'Show Full Photocard' : 'View Background'}
-                    </button>
-                  </div>
-                )}
-
                 {/* Photocard Image Container */}
                 <div className="relative w-full max-w-md mx-auto aspect-square rounded-2xl overflow-hidden shadow-2xl border border-slate-800 bg-[#02050c]">
                   {photocardResult?.finalImageUrl ? (
@@ -771,10 +719,9 @@ const RAGPostGenerator = () => {
                     />
                   ) : (
                     <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center text-white bg-slate-900">
-                      <span className="text-4xl mb-3">🎨</span>
                       <p className="text-sm font-bold">Your AI Photocard is Ready to Render</p>
                       <p className="text-xs text-slate-400 mt-1 max-w-xs">
-                        Enter your product details and click "Generate Post ✨" to composite the photocard.
+                        Enter your product details and click "Generate Post".
                       </p>
                     </div>
                   )}
@@ -785,7 +732,7 @@ const RAGPostGenerator = () => {
                         <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
                         <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
                       </svg>
-                      <span className="text-xs font-bold">Compositing Photocard with Sharp...</span>
+                      <span className="text-xs font-bold">Creating photocard...</span>
                     </div>
                   )}
                 </div>
@@ -799,7 +746,7 @@ const RAGPostGenerator = () => {
                       disabled={regeneratingBg || generatingPhotocard}
                       className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl border border-slate-300 transition flex items-center gap-1.5 disabled:opacity-50"
                     >
-                      <span>🎨</span> {regeneratingBg ? 'Generating Background...' : 'Regenerate Background'}
+                      {regeneratingBg ? 'Generating Background...' : 'Regenerate Background'}
                     </button>
                     <button
                       type="button"
@@ -807,7 +754,7 @@ const RAGPostGenerator = () => {
                       disabled={isGenerating}
                       className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl border border-slate-300 transition flex items-center gap-1.5 disabled:opacity-50"
                     >
-                      <span>🔄</span> New Design
+                      New Design
                     </button>
                   </div>
 
@@ -817,54 +764,11 @@ const RAGPostGenerator = () => {
                     disabled={!photocardResult?.finalImageUrl}
                     className="text-xs font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1.5 transition disabled:opacity-40"
                   >
-                    <span>💾</span> Download Photocard
+                    Download Photocard
                   </button>
                 </div>
               </div>
 
-              {/* Direct Post / Schedule Post for the generated content */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-4">
-                <button
-                  type="button"
-                  onClick={() => handlePublishClick(post.caption, index)}
-                  disabled={publishing || scheduling}
-                  className="w-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-3.5 px-4 rounded-xl shadow-md transition active:scale-[0.99] disabled:opacity-60 flex items-center justify-center gap-2"
-                >
-                  {publishing && activePublishIndex === index ? (
-                    <>
-                      <svg className="animate-spin h-3.5 w-3.5 text-white" viewBox="0 0 24 24">
-                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-                      </svg>
-                      <span>Publishing to {selectedPage?.name || 'your Page'}...</span>
-                    </>
-                  ) : (
-                    <span>{selectedPage ? `Post Now to ${selectedPage.name} 🚀` : 'Select a Facebook Page to publish'}</span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPreviewScheduleOpen((v) => !v)}
-                  disabled={publishing || scheduling}
-                  className="w-full bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-300 text-xs font-bold py-3.5 px-4 rounded-xl shadow-sm transition disabled:opacity-60"
-                >
-                  🗓️ Schedule Post
-                </button>
-              </div>
-
-              {previewScheduleOpen && (
-                <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 flex flex-col sm:flex-row sm:items-center gap-2">
-                  <ScheduleTimePicker value={scheduleAt} onChange={setScheduleAt} className="flex-1" />
-                  <button
-                    type="button"
-                    onClick={() => handleSchedule(post.caption, photocardResult?.finalImageUrl, scheduleAt)}
-                    disabled={scheduling}
-                    className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold disabled:opacity-60"
-                  >
-                    {scheduling ? 'Scheduling...' : 'Schedule Post'}
-                  </button>
-                </div>
-              )}
             </div>
           ))}
         </div>

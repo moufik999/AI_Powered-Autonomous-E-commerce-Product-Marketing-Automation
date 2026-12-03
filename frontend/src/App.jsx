@@ -16,6 +16,7 @@ import Dashboard from './pages/Dashboard';
 import RAGPostGenerator from './components/RAGPostGenerator';
 import PhotocardGalleryView from './components/PhotocardGalleryView';
 import SavedPostsView from './components/SavedPostsView';
+import AutoReplyRules from './components/AutoReplyRules';
 import ScheduledPostsView from './components/ScheduledPostsView';
 import MyProfileView from './components/MyProfileView';
 
@@ -94,6 +95,7 @@ function AppRoutes() {
         <Route path="/photocards" element={<PhotocardGalleryView />} />
         <Route path="/history" element={<SavedPostsView />} />
         <Route path="/scheduled" element={<ScheduledPostsView />} />
+        <Route path="/auto-reply" element={<AutoReplyRules />} />
         <Route path="/profile" element={<MyProfileView />} />
       </Route>
 

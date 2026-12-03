@@ -80,6 +80,12 @@ export const DEFAULT_MENU_ITEMS = [
     icon: '📑'
   },
   {
+    id: 'auto-reply',
+    label: 'Auto Reply',
+    path: '/auto-reply',
+    icon: '💬'
+  },
+  {
     id: 'profile',
     label: 'My Profile',
     path: '/profile',

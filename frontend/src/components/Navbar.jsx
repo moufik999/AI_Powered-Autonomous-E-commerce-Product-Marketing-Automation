@@ -47,7 +47,6 @@ export default function Navbar({
           }`}
           title="Toggle Denim Zipper Menu"
         >
-          <span className="text-sm animate-pulse">👖</span>
           <span className="hidden sm:inline">Zipper Menu:</span>
           <span className="text-white font-extrabold max-w-[130px] truncate">
             {activeFeatureName}
@@ -69,7 +68,6 @@ export default function Navbar({
           onClick={onSignOut}
           className="px-3.5 py-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs font-semibold transition flex items-center gap-1.5"
         >
-          <span>🔒</span>
           <span>Sign Out</span>
         </button>
       </div>

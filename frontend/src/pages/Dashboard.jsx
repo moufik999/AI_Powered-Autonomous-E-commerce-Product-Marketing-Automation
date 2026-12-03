@@ -8,7 +8,6 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import { postService } from '../services/postService';
 import { useAuth } from '../context/AuthContext';
-import AutoReplyRules from '../components/AutoReplyRules';
 import FacebookPagesPanel from '../components/FacebookPagesPanel';
 import UpcomingScheduledWidget from '../components/UpcomingScheduledWidget';
 
@@ -52,22 +51,16 @@ export default function Dashboard() {
       {/* 1. Dynamic Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-gray-200 dark:border-white/[0.08]">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-400/10 border border-amber-400/20 text-amber-600 dark:text-amber-300 text-xs font-semibold mb-2">
-            <span>✨</span> Merchant Intelligence Platform
-          </div>
           <h1 className="text-2xl sm:text-3xl font-black text-gray-900 dark:text-white tracking-tight">
             Dashboard Overview
           </h1>
-          <p className="text-xs sm:text-sm text-gray-700 dark:text-slate-400 mt-1">
-            Real-time analytics and dynamic post metrics for {user?.name || activeEmail || 'your store'}.
-          </p>
         </div>
 
         <button
           onClick={() => navigate('/generate')}
           className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-xs shadow-lg shadow-blue-500/25 transition flex items-center gap-2 active:scale-95"
         >
-          <span>⚡</span> Create New Post
+          Create New Post
         </button>
       </div>
 
@@ -83,13 +76,7 @@ export default function Dashboard() {
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-8">
           <div className="space-y-4">
             <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-2xl text-amber-500 dark:text-amber-400 shadow-md">
-                ⚡
-              </div>
               <div>
-                <span className="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-widest block">
-                  MongoDB Cloud Metrics
-                </span>
                 <h2 className="text-lg sm:text-xl font-bold text-gray-900 dark:text-white tracking-tight">
                   Total Posts Generated
                 </h2>
@@ -104,20 +91,8 @@ export default function Dashboard() {
                   totalCount
                 )}
               </span>
-              <div className="flex flex-col">
-                <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
-                  Live Synchronized
-                </span>
-                <span className="text-[11px] text-gray-700 dark:text-slate-400 font-mono mt-0.5">
-                  Database: omnimarket_auth_db
-                </span>
-              </div>
             </div>
 
-            <p className="text-xs text-gray-700 dark:text-slate-300 max-w-lg leading-relaxed pt-1">
-              Every synthesized RAG marketing caption, price badge, and high-resolution Cloudinary photocard is stored and linked to your merchant account.
-            </p>
           </div>
 
           <div className="flex flex-col sm:flex-row md:flex-col gap-3 flex-shrink-0">
@@ -125,13 +100,13 @@ export default function Dashboard() {
               onClick={() => navigate('/generate')}
               className="px-6 py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-xs shadow-xl shadow-amber-500/20 transition flex items-center justify-center gap-2 active:scale-95"
             >
-              <span>⚡</span> Generate Next Post
+              Generate Next Post
             </button>
             <button
               onClick={() => navigate('/history')}
               className="px-6 py-3.5 rounded-2xl bg-gray-100 hover:bg-gray-200 border border-gray-200 text-gray-900 dark:bg-white/10 dark:hover:bg-white/20 dark:border-white/10 dark:hover:border-white/40 dark:text-white font-bold text-xs transition-all duration-300 flex items-center justify-center gap-2 active:scale-95"
             >
-              <span>📑</span> View All Saved Posts
+              View All Posts
             </button>
           </div>
         </div>
@@ -139,9 +114,6 @@ export default function Dashboard() {
 
       {/* Upcoming scheduled posts */}
       <UpcomingScheduledWidget />
-
-      {/* 3. New Meta Graph API Auto-Reply Rules Management Section */}
-      <AutoReplyRules />
     </div>
   );
 }

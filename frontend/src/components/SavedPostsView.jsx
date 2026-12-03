@@ -143,14 +143,12 @@ export default function SavedPostsView({ userEmail, onNavigateToGenerator }) {
             onClick={loadPosts}
             className="px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/20 border border-white/10 hover:border-white/40 text-xs font-semibold text-white transition-all duration-300 flex items-center gap-1.5"
             title="Refresh database records"
-          >
-            <span>🔄</span> Refresh
+          > Refresh
           </button>
           <button
             onClick={goToGen}
             className="px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-xs shadow-lg shadow-blue-500/20 transition flex items-center gap-2"
-          >
-            <span>⚡</span> Create New Post
+          > Create New Post
           </button>
         </div>
       </div>
@@ -183,7 +181,7 @@ export default function SavedPostsView({ userEmail, onNavigateToGenerator }) {
             onClick={goToGen}
             className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-lg shadow-amber-500/20 transition"
           >
-            Launch Generator ⚡
+            Launch Generator
           </button>
         </div>
       )}
@@ -300,7 +298,6 @@ export default function SavedPostsView({ userEmail, onNavigateToGenerator }) {
                           className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/20 border border-white/10 hover:border-white/40 text-[11px] font-semibold text-amber-300 transition-all duration-300 flex items-center gap-1 shadow-sm"
                           title="Copy caption text to clipboard"
                         >
-                          <span>{isCopied ? '✓' : '📋'}</span>
                           <span>{isCopied ? 'Copied!' : 'Copy Caption'}</span>
                         </button>
                       </div>
@@ -329,7 +326,6 @@ export default function SavedPostsView({ userEmail, onNavigateToGenerator }) {
                           className="px-2.5 py-1 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 text-[11px] font-semibold text-blue-300 transition flex items-center gap-1 disabled:opacity-50"
                           title="Refresh live stats directly from Meta Graph API"
                         >
-                          <span className={isSyncing ? 'animate-spin' : ''}>🔄</span>
                           <span>{isSyncing ? 'Syncing...' : 'Refresh Stats'}</span>
                         </button>
                       </div>
