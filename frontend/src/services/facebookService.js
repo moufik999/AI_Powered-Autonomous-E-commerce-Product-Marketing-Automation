@@ -36,6 +36,11 @@ export const facebookService = {
     return request('/facebook/connection', { method: 'DELETE' });
   },
 
+  // Token expiry, permissions, Meta API usage and recent failed calls
+  getConnectionHealth: async ({ fresh = false } = {}) => {
+    return request(`/facebook/connection-health${fresh ? '?fresh=1' : ''}`, { method: 'GET' });
+  },
+
   // Check Facebook Page connection status
   getPageStatus: async () => {
     return request('/facebook/status', {

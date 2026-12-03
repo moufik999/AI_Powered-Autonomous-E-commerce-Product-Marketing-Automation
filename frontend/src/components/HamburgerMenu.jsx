@@ -85,6 +85,11 @@ export const DEFAULT_MENU_ITEMS = [
     path: '/auto-reply',
   },
   {
+    id: 'connection-health',
+    label: 'Connection Health',
+    path: '/connection-health',
+  },
+  {
     id: 'profile',
     label: 'My Profile',
     path: '/profile',

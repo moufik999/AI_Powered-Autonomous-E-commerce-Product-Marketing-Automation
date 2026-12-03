@@ -12,6 +12,7 @@ import RegisterPage from './pages/RegisterPage';
 import OAuthCallbackPage from './pages/OAuthCallbackPage';
 import PrivacyPolicyPage from './pages/PrivacyPolicyPage';
 import AiProgress from './pages/AiProgress';
+import ConnectionHealth from './pages/ConnectionHealth';
 import DashboardLayout from './layouts/DashboardLayout';
 import Dashboard from './pages/Dashboard';
 import RAGPostGenerator from './components/RAGPostGenerator';
@@ -100,6 +101,7 @@ function AppRoutes() {
         <Route path="/scheduled" element={<ScheduledPostsView />} />
         <Route path="/auto-reply" element={<AutoReplyRules />} />
         <Route path="/profile" element={<MyProfileView />} />
+        <Route path="/connection-health" element={<ConnectionHealth />} />
       </Route>
 
       {/* Fallback */}
