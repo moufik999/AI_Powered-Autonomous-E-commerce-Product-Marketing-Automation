@@ -156,6 +156,10 @@ export const useRAGPost = () => {
       });
       return [];
     }
+    if (!price.trim()) {
+      setFeedback({ type: 'error', message: 'Product Price is required.' });
+      return [];
+    }
     if (pricingErrors.price || pricingErrors.discount) {
       setFeedback({ type: 'error', message: pricingErrors.price || pricingErrors.discount });
       return [];

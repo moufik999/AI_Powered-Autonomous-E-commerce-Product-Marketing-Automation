@@ -301,7 +301,7 @@ const RAGPostGenerator = () => {
   const handleSubmit = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
     if (!productName.trim() || !category.trim()) return;
-    if (pricingErrors.price || pricingErrors.discount) return;
+    if (!price.trim() || pricingErrors.price || pricingErrors.discount) return;
     setActionMessage({ type: '', text: '' });
 
     setPreviewScheduleOpen(false);
@@ -485,6 +485,7 @@ const RAGPostGenerator = () => {
   const isGenerating = (postLoading && !regenerating) || generatingPhotocard;
   const isBusy = isGenerating || publishing || scheduling;
   const hasPriceError = Boolean(pricingErrors.price || pricingErrors.discount);
+  const priceMissing = !price.trim();
   const totalPhotos = 1 + extraImageUrls.length;
   const inputClass = (hasError) =>
     `w-full px-4 py-3 border rounded-xl text-gray-900 bg-white placeholder-gray-400 focus:outline-none focus:ring-2 text-sm transition ${
@@ -570,11 +571,12 @@ const RAGPostGenerator = () => {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-bold text-gray-700 uppercase tracking-wide mb-1.5">
-              Product Price <span className="text-gray-400 font-normal">(Optional)</span>
+              Product Price <span className="text-rose-500">*</span>
             </label>
             <input
               type="text"
               inputMode="decimal"
+              required
               value={price}
               onChange={(e) => setPrice(e.target.value)}
               placeholder="Enter price (e.g., 1850 or 1,850 BDT)"
@@ -795,7 +797,7 @@ const RAGPostGenerator = () => {
         {/* Primary Generate / Post / Schedule Button */}
         <button
           type="submit"
-          disabled={isBusy || regenerating || hasPriceError || !productName.trim() || !category.trim()}
+          disabled={isBusy || regenerating || hasPriceError || priceMissing || !productName.trim() || !category.trim()}
           className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold py-3.5 px-6 rounded-xl shadow-lg transition active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 text-sm mt-3"
         >
           {isBusy ? (
@@ -817,76 +819,6 @@ const RAGPostGenerator = () => {
           )}
         </button>
 
-        {/* After generating: Preview / Direct Post / Schedule Post */}
-        <div className="grid grid-cols-3 gap-2">
-          <button
-            type="button"
-            onClick={() => previewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-            disabled={posts.length === 0}
-            className="px-3 py-2.5 rounded-xl border text-xs font-bold transition bg-white border-gray-300 text-gray-700 hover:border-blue-400 disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            Preview
-          </button>
-          <button
-            type="button"
-            onClick={() => handlePublishClick(posts[0]?.caption, 0)}
-            disabled={posts.length === 0 || publishing || scheduling || extraPhotosUploading || !posts[0]?.caption?.trim()}
-            className="px-3 py-2.5 rounded-xl border text-xs font-bold transition bg-blue-600 border-blue-600 text-white hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            {publishing ? 'Posting...' : totalPhotos > 1 ? `Direct Post (${totalPhotos} photos)` : 'Direct Post'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setPreviewScheduleOpen((v) => !v)}
-            disabled={posts.length === 0 || publishing || scheduling || extraPhotosUploading}
-            className={`px-3 py-2.5 rounded-xl border text-xs font-bold transition disabled:opacity-40 disabled:cursor-not-allowed ${
-              previewScheduleOpen ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-indigo-300 text-indigo-700 hover:bg-indigo-50'
-            }`}
-          >
-            Schedule Post
-          </button>
-        </div>
-
-        {posts.length > 0 && !selectedPage && (
-          <p className="text-[11px] font-semibold text-amber-700">
-            Select a Facebook Page in My Profile first. Posts go to that Page.
-          </p>
-        )}
-
-        {previewScheduleOpen && posts.length > 0 && (
-          <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 flex flex-col gap-3">
-            <ScheduleTimePicker value={scheduleAt} onChange={setScheduleAt} />
-            <button
-              type="button"
-              onClick={() => handleSchedule(posts[0]?.caption, photocardResult?.finalImageUrl, scheduleAt)}
-              disabled={scheduling}
-              className="self-start px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold disabled:opacity-60"
-            >
-              {scheduling ? 'Scheduling...' : `Confirm schedule${selectedPage ? ` on ${selectedPage.name}` : ''}`}
-            </button>
-          </div>
-        )}
-
-        {actionMessage.text && (
-          <div
-            className={`p-3 rounded-xl text-xs font-semibold flex items-center justify-between ${
-              actionMessage.type === 'success'
-                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                : 'bg-rose-50 text-rose-700 border border-rose-200'
-            }`}
-          >
-            <span>{actionMessage.text}</span>
-            {actionMessage.type === 'success' ? (
-              <button type="button" onClick={() => navigate('/scheduled')} className="ml-2 underline font-bold whitespace-nowrap">
-                Open Scheduled Posts
-              </button>
-            ) : (
-              <button type="button" onClick={() => setActionMessage({ type: '', text: '' })} className="ml-2 font-bold text-xs">
-                Close
-              </button>
-            )}
-          </div>
-        )}
       </form>
 
       {/* 3. Generated Marketing Post Preview Section */}
@@ -1035,7 +967,7 @@ const RAGPostGenerator = () => {
                 {/* Edit the text printed on the card */}
                 {photocardResult?.finalImageUrl && (
                   <div className="mt-4 p-4 rounded-2xl bg-white border border-gray-200 space-y-2">
-                    <div className="text-xs font-extrabold text-gray-700 uppercase tracking-wide">Card Text</div>
+                    <div className="text-xs font-extrabold text-gray-700 uppercase tracking-wide">Text on Photocard</div>
                     <input
                       type="text"
                       value={cardText.headline}
@@ -1096,6 +1028,87 @@ const RAGPostGenerator = () => {
 
             </div>
           ))}
+
+            {/* Final actions, at the very bottom of the preview */}
+            <div className="pt-4 border-t border-gray-200 space-y-3">
+            <div className="grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                previewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                setTimeout(() => document.querySelector('textarea[aria-label="Caption"]')?.focus({ preventScroll: true }), 400);
+              }}
+              className="px-3 py-3 rounded-xl border text-xs sm:text-sm font-bold transition bg-white border-gray-300 text-gray-700 hover:border-blue-400"
+            >
+              Preview / Edit
+            </button>
+            <button
+              type="button"
+              onClick={() => handlePublishClick(posts[0]?.caption, 0)}
+              disabled={posts.length === 0 || publishing || scheduling || extraPhotosUploading || !posts[0]?.caption?.trim()}
+              className="px-3 py-3 rounded-xl border text-xs sm:text-sm font-bold transition bg-blue-600 border-blue-600 text-white hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              {publishing ? 'Posting...' : 'Direct Post'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPreviewScheduleOpen((v) => !v)}
+              disabled={posts.length === 0 || publishing || scheduling || extraPhotosUploading}
+              className={`px-3 py-3 rounded-xl border text-xs sm:text-sm font-bold transition disabled:opacity-40 disabled:cursor-not-allowed ${
+                previewScheduleOpen ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-indigo-300 text-indigo-700 hover:bg-indigo-50'
+              }`}
+            >
+              Schedule Post
+            </button>
+          </div>
+
+          {totalPhotos > 1 && (
+            <p className="text-[11px] font-semibold text-gray-500 text-center">
+              {totalPhotos} photos go together in one post.
+            </p>
+          )}
+
+          {posts.length > 0 && !selectedPage && (
+            <p className="text-[11px] font-semibold text-amber-700">
+              Select a Facebook Page in My Profile first. Posts go to that Page.
+            </p>
+          )}
+
+          {previewScheduleOpen && posts.length > 0 && (
+            <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 flex flex-col gap-3">
+              <ScheduleTimePicker value={scheduleAt} onChange={setScheduleAt} />
+              <button
+                type="button"
+                onClick={() => handleSchedule(posts[0]?.caption, photocardResult?.finalImageUrl, scheduleAt)}
+                disabled={scheduling}
+                className="self-start px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold disabled:opacity-60"
+              >
+                {scheduling ? 'Scheduling...' : `Confirm schedule${selectedPage ? ` on ${selectedPage.name}` : ''}`}
+              </button>
+            </div>
+          )}
+
+          {actionMessage.text && (
+            <div
+              className={`p-3 rounded-xl text-xs font-semibold flex items-center justify-between ${
+                actionMessage.type === 'success'
+                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                  : 'bg-rose-50 text-rose-700 border border-rose-200'
+              }`}
+            >
+              <span>{actionMessage.text}</span>
+              {actionMessage.type === 'success' ? (
+                <button type="button" onClick={() => navigate('/scheduled')} className="ml-2 underline font-bold whitespace-nowrap">
+                  Open Scheduled Posts
+                </button>
+              ) : (
+                <button type="button" onClick={() => setActionMessage({ type: '', text: '' })} className="ml-2 font-bold text-xs">
+                  Close
+                </button>
+              )}
+            </div>
+          )}
+            </div>
         </div>
       )}
     </div>
