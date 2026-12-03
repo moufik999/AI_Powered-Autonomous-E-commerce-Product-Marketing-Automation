@@ -57,7 +57,7 @@ export default function UpcomingScheduledWidget() {
             <div className="min-w-0">
               <div className="font-bold text-gray-900 dark:text-white truncate">{p.productName}</div>
               <div className="text-gray-600 dark:text-slate-400">
-                {new Date(p.scheduledAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short', hour12: false })} → {p.facebookPageName || 'Facebook Page'}
+                {new Date(p.scheduledAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short', hour12: true })} → {p.facebookPageName || 'Facebook Page'}
               </div>
             </div>
           </li>

@@ -84,7 +84,7 @@ function ScheduledPostCard({ post, onChanged }) {
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge status={post.status} />
           <span className="text-xs font-bold text-gray-900 dark:text-white">
-            🗓️ {new Date(post.scheduledAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short', hour12: false })}
+            🗓️ {new Date(post.scheduledAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short', hour12: true })}
           </span>
           <span className="text-xs text-gray-600 dark:text-slate-400">→ {post.facebookPageName || 'Facebook Page'}</span>
           {post.status === 'scheduled' && (

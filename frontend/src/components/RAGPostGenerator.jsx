@@ -300,7 +300,7 @@ const RAGPostGenerator = () => {
       });
       setActionMessage({
         type: 'success',
-        text: `Scheduled for ${when.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short', hour12: false })} on ${selectedPage.name}. Manage it in Scheduled Posts.`
+        text: `Scheduled for ${when.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short', hour12: true })} on ${selectedPage.name}. Manage it in Scheduled Posts.`
       });
       setPreviewScheduleOpen(false);
       return true;
