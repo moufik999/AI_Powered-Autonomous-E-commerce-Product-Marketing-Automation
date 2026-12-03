@@ -88,6 +88,7 @@ exports.generatePost = asyncHandler(async (req, res) => {
     ],
     provider: result.provider,
     aiUsed: Boolean(result.aiUsed),
+    aiError: result.aiError || '',
     language: result.language,
     tone: result.tone,
     structure: result.structure,

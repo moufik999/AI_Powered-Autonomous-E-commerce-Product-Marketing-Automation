@@ -31,6 +31,22 @@ const TONE_OPTIONS = [
 
 const optionLabel = (list, id) => list.find((o) => o.id === id)?.label || '';
 
+// Transparent cutout of a photo (falls back to the photo itself)
+const makeCutout = (src) =>
+  new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        resolve(removeImageBackground(img).toDataURL('image/png'));
+      } catch {
+        resolve(src);
+      }
+    };
+    img.onerror = () => resolve(src);
+    img.src = src;
+  });
+
 // Small segmented control (text only, no icons)
 const Segmented = ({ options, value, onChange, disabled }) => (
   <div className="flex flex-wrap gap-1.5">
@@ -150,6 +166,10 @@ const RAGPostGenerator = () => {
   const [scheduling, setScheduling] = useState(false);
   const [previewScheduleOpen, setPreviewScheduleOpen] = useState(false);
   const [actionMessage, setActionMessage] = useState({ type: '', text: '' });
+
+  // Each extra photo turned into its own photocard: { [photoId]: { status, url, layoutName, error } }
+  const [designEachPhoto, setDesignEachPhoto] = useState(true);
+  const [extraCards, setExtraCards] = useState({});
 
   // Text printed on the photocard; once the user edits it, re-renders keep their text
   const [cardText, setCardText] = useState({ headline: '', features: ['', '', ''], edited: false });
@@ -301,7 +321,7 @@ const RAGPostGenerator = () => {
   const handleSubmit = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
     if (!productName.trim() || !category.trim()) return;
-    if (pricingErrors.price || pricingErrors.discount) return;
+    if (!price.trim() || pricingErrors.price || pricingErrors.discount) return;
     setActionMessage({ type: '', text: '' });
 
     setPreviewScheduleOpen(false);
@@ -317,6 +337,11 @@ const RAGPostGenerator = () => {
       generatePhotocard({ headline: undefined, features: undefined })
     ]);
     const caption = generatedPosts?.[0]?.caption || photocard?.analysis?.marketingHeadline || '';
+
+    setExtraCards({});
+    if (photocard && designEachPhoto && extraPhotos.length) {
+      designAllExtraPhotos(photocard.layout?.id);
+    }
 
     if (photocard) {
       // Auto-save complete post document into MongoDB
@@ -340,6 +365,62 @@ const RAGPostGenerator = () => {
       setTimeout(() => previewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
     }
   };
+
+  // Layout for the n-th extra photo: a different design from the main card and from each other
+  const layoutForExtra = (n, mainLayoutId) => {
+    const ids = layouts.map((l) => l.id).filter(Boolean);
+    if (!ids.length) return 'auto';
+    const start = Math.max(0, ids.indexOf(mainLayoutId));
+    return ids[(start + 1 + n) % ids.length];
+  };
+
+  // Design one extra photo as its own photocard
+  const designExtraPhoto = async (photo, n, mainLayoutId, layoutOverride = null) => {
+    if (!photo?.preview) return;
+    setExtraCards((m) => ({ ...m, [photo.id]: { ...(m[photo.id] || {}), status: 'working', error: '' } }));
+    try {
+      const productCutout = await makeCutout(photo.preview);
+      const res = await photocardService.generatePhotocard(
+        buildPhotocardParams({
+          productCutout,
+          layoutStyle: layoutOverride || layoutForExtra(n, mainLayoutId),
+          excludeLayout: undefined,
+          templateId: undefined
+        })
+      );
+      const card = res?.photocard || res?.data?.photocard || res?.data;
+      if (!card?.finalImageUrl) throw new Error('No design returned');
+      setExtraCards((m) => ({
+        ...m,
+        [photo.id]: { status: 'done', url: card.finalImageUrl, layoutId: card.layout?.id, layoutName: card.layout?.name || '', error: '' }
+      }));
+    } catch (err) {
+      setExtraCards((m) => ({ ...m, [photo.id]: { status: 'error', url: '', error: err.message } }));
+    }
+  };
+
+  const designAllExtraPhotos = async (mainLayoutId) => {
+    const list = extraPhotos.filter((p) => p.preview);
+    // Two at a time so the server is not flooded
+    for (let i = 0; i < list.length; i += 2) {
+      await Promise.all(list.slice(i, i + 2).map((p, k) => designExtraPhoto(p, i + k, mainLayoutId)));
+    }
+  };
+
+  const redesignExtraPhoto = (photo) => {
+    const n = extraPhotos.findIndex((p) => p.id === photo.id);
+    const current = extraCards[photo.id]?.layoutId;
+    const ids = layouts.map((l) => l.id);
+    const next = ids.length ? ids[(Math.max(0, ids.indexOf(current)) + 1) % ids.length] : null;
+    return designExtraPhoto(photo, n, photocardResult?.layout?.id, next);
+  };
+
+  // URLs that go into the post after the main photocard
+  const postExtraUrls = extraPhotos
+    .filter((p) => p.status === 'ready' && p.url)
+    .map((p) => (designEachPhoto && extraCards[p.id]?.status === 'done' ? extraCards[p.id].url : p.url));
+  const extraDesignsWorking = Object.values(extraCards).some((c) => c.status === 'working');
+  const missingDesigns = designEachPhoto && photocardResult && extraPhotos.some((p) => p.preview && !extraCards[p.id]);
 
   // Re-render the card with the text the user typed
   const handleApplyCardText = async () => {
@@ -400,7 +481,7 @@ const RAGPostGenerator = () => {
       await postService.schedulePost({
         caption: captionText,
         photocardUrl: photocardUrl || photocardResult?.finalImageUrl || '',
-        extraImageUrls,
+        extraImageUrls: postExtraUrls,
         scheduledAt: when.toISOString(),
         pageId: selectedPage.pageId,
         productName: productName.trim(),
@@ -442,7 +523,7 @@ const RAGPostGenerator = () => {
     if (!requirePage()) return;
     setActivePublishIndex(index);
     const photocardUrl = photocardUrlOverride || photocardResult?.finalImageUrl || imagePreviewUrl || null;
-    const result = await publishToFacebook(captionText, 'Facebook', photocardUrl, selectedPage.pageId);
+    const result = await publishToFacebook(captionText, 'Facebook', photocardUrl, selectedPage.pageId, postExtraUrls);
     if (result.success) {
       const fbPostId = result.data?.postId || result.data?.data?.id || result.data?.id;
       if (fbPostId) {
@@ -485,7 +566,8 @@ const RAGPostGenerator = () => {
   const isGenerating = (postLoading && !regenerating) || generatingPhotocard;
   const isBusy = isGenerating || publishing || scheduling;
   const hasPriceError = Boolean(pricingErrors.price || pricingErrors.discount);
-  const totalPhotos = 1 + extraImageUrls.length;
+  const priceMissing = !price.trim();
+  const totalPhotos = 1 + postExtraUrls.length;
   const inputClass = (hasError) =>
     `w-full px-4 py-3 border rounded-xl text-gray-900 bg-white placeholder-gray-400 focus:outline-none focus:ring-2 text-sm transition ${
       hasError ? 'border-rose-400 focus:ring-rose-400 focus:border-rose-400' : 'border-gray-300 focus:ring-blue-500 focus:border-blue-500'
@@ -570,11 +652,12 @@ const RAGPostGenerator = () => {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-bold text-gray-700 uppercase tracking-wide mb-1.5">
-              Product Price <span className="text-gray-400 font-normal">(Optional)</span>
+              Product Price <span className="text-rose-500">*</span>
             </label>
             <input
               type="text"
               inputMode="decimal"
+              required
               value={price}
               onChange={(e) => setPrice(e.target.value)}
               placeholder="Enter price (e.g., 1850 or 1,850 BDT)"
@@ -795,7 +878,7 @@ const RAGPostGenerator = () => {
         {/* Primary Generate / Post / Schedule Button */}
         <button
           type="submit"
-          disabled={isBusy || regenerating || hasPriceError || !productName.trim() || !category.trim()}
+          disabled={isBusy || regenerating || hasPriceError || priceMissing || !productName.trim() || !category.trim()}
           className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold py-3.5 px-6 rounded-xl shadow-lg transition active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 text-sm mt-3"
         >
           {isBusy ? (
@@ -817,76 +900,6 @@ const RAGPostGenerator = () => {
           )}
         </button>
 
-        {/* After generating: Preview / Direct Post / Schedule Post */}
-        <div className="grid grid-cols-3 gap-2">
-          <button
-            type="button"
-            onClick={() => previewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-            disabled={posts.length === 0}
-            className="px-3 py-2.5 rounded-xl border text-xs font-bold transition bg-white border-gray-300 text-gray-700 hover:border-blue-400 disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            Preview
-          </button>
-          <button
-            type="button"
-            onClick={() => handlePublishClick(posts[0]?.caption, 0)}
-            disabled={posts.length === 0 || publishing || scheduling || extraPhotosUploading || !posts[0]?.caption?.trim()}
-            className="px-3 py-2.5 rounded-xl border text-xs font-bold transition bg-blue-600 border-blue-600 text-white hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            {publishing ? 'Posting...' : totalPhotos > 1 ? `Direct Post (${totalPhotos} photos)` : 'Direct Post'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setPreviewScheduleOpen((v) => !v)}
-            disabled={posts.length === 0 || publishing || scheduling || extraPhotosUploading}
-            className={`px-3 py-2.5 rounded-xl border text-xs font-bold transition disabled:opacity-40 disabled:cursor-not-allowed ${
-              previewScheduleOpen ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-indigo-300 text-indigo-700 hover:bg-indigo-50'
-            }`}
-          >
-            Schedule Post
-          </button>
-        </div>
-
-        {posts.length > 0 && !selectedPage && (
-          <p className="text-[11px] font-semibold text-amber-700">
-            Select a Facebook Page in My Profile first. Posts go to that Page.
-          </p>
-        )}
-
-        {previewScheduleOpen && posts.length > 0 && (
-          <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 flex flex-col gap-3">
-            <ScheduleTimePicker value={scheduleAt} onChange={setScheduleAt} />
-            <button
-              type="button"
-              onClick={() => handleSchedule(posts[0]?.caption, photocardResult?.finalImageUrl, scheduleAt)}
-              disabled={scheduling}
-              className="self-start px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold disabled:opacity-60"
-            >
-              {scheduling ? 'Scheduling...' : `Confirm schedule${selectedPage ? ` on ${selectedPage.name}` : ''}`}
-            </button>
-          </div>
-        )}
-
-        {actionMessage.text && (
-          <div
-            className={`p-3 rounded-xl text-xs font-semibold flex items-center justify-between ${
-              actionMessage.type === 'success'
-                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                : 'bg-rose-50 text-rose-700 border border-rose-200'
-            }`}
-          >
-            <span>{actionMessage.text}</span>
-            {actionMessage.type === 'success' ? (
-              <button type="button" onClick={() => navigate('/scheduled')} className="ml-2 underline font-bold whitespace-nowrap">
-                Open Scheduled Posts
-              </button>
-            ) : (
-              <button type="button" onClick={() => setActionMessage({ type: '', text: '' })} className="ml-2 font-bold text-xs">
-                Close
-              </button>
-            )}
-          </div>
-        )}
       </form>
 
       {/* 3. Generated Marketing Post Preview Section */}
@@ -934,7 +947,8 @@ const RAGPostGenerator = () => {
                 </div>
                 {captionMeta && !captionMeta.aiUsed && (
                   <p className="mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-800">
-                    Gemini AI did not answer, so a simple caption was written instead. Try Regenerate Caption, and check that GEMINI_API_KEY is set on the server.
+                    Gemini AI did not answer, so a simple caption was written instead.
+                    {captionMeta.aiError ? ` Reason: ${captionMeta.aiError}` : ''} Try Regenerate Caption.
                   </p>
                 )}
               </div>
@@ -1035,7 +1049,7 @@ const RAGPostGenerator = () => {
                 {/* Edit the text printed on the card */}
                 {photocardResult?.finalImageUrl && (
                   <div className="mt-4 p-4 rounded-2xl bg-white border border-gray-200 space-y-2">
-                    <div className="text-xs font-extrabold text-gray-700 uppercase tracking-wide">Card Text</div>
+                    <div className="text-xs font-extrabold text-gray-700 uppercase tracking-wide">Text on Photocard</div>
                     <input
                       type="text"
                       value={cardText.headline}
@@ -1076,19 +1090,65 @@ const RAGPostGenerator = () => {
                 {/* All photos that go in this post */}
                 {extraPhotos.length > 0 && (
                   <div className="mt-4">
-                    <div className="text-xs font-extrabold text-gray-700 uppercase tracking-wide mb-2">
-                      Photos in this post ({totalPhotos})
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                      <div className="text-xs font-extrabold text-gray-700 uppercase tracking-wide">
+                        Photos in this post ({totalPhotos})
+                      </div>
+                      <label className="flex items-center gap-2 text-xs font-semibold text-gray-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={designEachPhoto}
+                          onChange={(e) => setDesignEachPhoto(e.target.checked)}
+                          className="w-4 h-4 accent-indigo-600"
+                        />
+                        Make every photo a photocard
+                      </label>
                     </div>
-                    <div className="flex gap-2 overflow-x-auto pb-1">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       {photocardResult?.finalImageUrl && (
-                        <img src={photocardResult.finalImageUrl} alt="Photocard" className="w-20 h-20 flex-shrink-0 rounded-xl object-cover border-2 border-indigo-500" />
+                        <div className="rounded-xl border-2 border-indigo-500 overflow-hidden bg-white">
+                          <img src={photocardResult.finalImageUrl} alt="Main photocard" className="w-full aspect-square object-cover" />
+                          <div className="px-2 py-1 text-[10px] font-bold text-indigo-700 truncate">1. {photocardResult.layout?.name || 'Photocard'}</div>
+                        </div>
                       )}
-                      {extraPhotos.map((p) =>
-                        p.preview ? (
-                          <img key={p.id} src={p.preview} alt="" className={`w-20 h-20 flex-shrink-0 rounded-xl object-cover border ${p.status === 'ready' ? 'border-slate-200' : 'border-amber-300 opacity-60'}`} />
-                        ) : null
-                      )}
+                      {extraPhotos.map((p, i) => {
+                        const card = extraCards[p.id];
+                        const showCard = designEachPhoto && card?.status === 'done';
+                        const src = showCard ? card.url : p.preview;
+                        return (
+                          <div key={p.id} className="relative rounded-xl border border-slate-200 overflow-hidden bg-white">
+                            {src ? <img src={src} alt={`Photo ${i + 2}`} className="w-full aspect-square object-cover" /> : <div className="w-full aspect-square bg-slate-100" />}
+                            {designEachPhoto && card?.status === 'working' && (
+                              <div className="absolute inset-0 bg-black/60 flex items-center justify-center text-white text-[11px] font-bold">Designing...</div>
+                            )}
+                            <div className="px-2 py-1 flex items-center justify-between gap-1">
+                              <span className={`text-[10px] font-bold truncate ${card?.status === 'error' && designEachPhoto ? 'text-rose-600' : 'text-gray-600'}`}>
+                                {i + 2}. {!designEachPhoto ? 'Original photo' : card?.status === 'error' ? 'Design failed' : showCard ? card.layoutName || 'Photocard' : 'Original photo'}
+                              </span>
+                              {designEachPhoto && photocardResult && card?.status !== 'working' && (
+                                <button
+                                  type="button"
+                                  onClick={() => redesignExtraPhoto(p)}
+                                  className="text-[10px] font-bold text-indigo-700 underline whitespace-nowrap"
+                                >
+                                  {card ? 'New Design' : 'Design'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
+                    {missingDesigns && !extraDesignsWorking && (
+                      <button
+                        type="button"
+                        onClick={() => designAllExtraPhotos(photocardResult?.layout?.id)}
+                        className="mt-2 px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold rounded-xl border border-indigo-200"
+                      >
+                        Design all photos
+                      </button>
+                    )}
+                    {extraDesignsWorking && <p className="mt-1 text-[11px] font-semibold text-indigo-700">Designing a photocard for each photo...</p>}
                     {extraPhotosUploading && <p className="mt-1 text-[11px] font-semibold text-amber-700">Uploading photos, posting will be ready in a moment.</p>}
                   </div>
                 )}
@@ -1096,6 +1156,87 @@ const RAGPostGenerator = () => {
 
             </div>
           ))}
+
+            {/* Final actions, at the very bottom of the preview */}
+            <div className="pt-4 border-t border-gray-200 space-y-3">
+            <div className="grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                previewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                setTimeout(() => document.querySelector('textarea[aria-label="Caption"]')?.focus({ preventScroll: true }), 400);
+              }}
+              className="px-3 py-3 rounded-xl border text-xs sm:text-sm font-bold transition bg-white border-gray-300 text-gray-700 hover:border-blue-400"
+            >
+              Preview / Edit
+            </button>
+            <button
+              type="button"
+              onClick={() => handlePublishClick(posts[0]?.caption, 0)}
+              disabled={posts.length === 0 || publishing || scheduling || extraPhotosUploading || extraDesignsWorking || !posts[0]?.caption?.trim()}
+              className="px-3 py-3 rounded-xl border text-xs sm:text-sm font-bold transition bg-blue-600 border-blue-600 text-white hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              {publishing ? 'Posting...' : 'Direct Post'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPreviewScheduleOpen((v) => !v)}
+              disabled={posts.length === 0 || publishing || scheduling || extraPhotosUploading || extraDesignsWorking}
+              className={`px-3 py-3 rounded-xl border text-xs sm:text-sm font-bold transition disabled:opacity-40 disabled:cursor-not-allowed ${
+                previewScheduleOpen ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-indigo-300 text-indigo-700 hover:bg-indigo-50'
+              }`}
+            >
+              Schedule Post
+            </button>
+          </div>
+
+          {totalPhotos > 1 && (
+            <p className="text-[11px] font-semibold text-gray-500 text-center">
+              {totalPhotos} photos go together in one post.
+            </p>
+          )}
+
+          {posts.length > 0 && !selectedPage && (
+            <p className="text-[11px] font-semibold text-amber-700">
+              Select a Facebook Page in My Profile first. Posts go to that Page.
+            </p>
+          )}
+
+          {previewScheduleOpen && posts.length > 0 && (
+            <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 flex flex-col gap-3">
+              <ScheduleTimePicker value={scheduleAt} onChange={setScheduleAt} />
+              <button
+                type="button"
+                onClick={() => handleSchedule(posts[0]?.caption, photocardResult?.finalImageUrl, scheduleAt)}
+                disabled={scheduling}
+                className="self-start px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold disabled:opacity-60"
+              >
+                {scheduling ? 'Scheduling...' : `Confirm schedule${selectedPage ? ` on ${selectedPage.name}` : ''}`}
+              </button>
+            </div>
+          )}
+
+          {actionMessage.text && (
+            <div
+              className={`p-3 rounded-xl text-xs font-semibold flex items-center justify-between ${
+                actionMessage.type === 'success'
+                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                  : 'bg-rose-50 text-rose-700 border border-rose-200'
+              }`}
+            >
+              <span>{actionMessage.text}</span>
+              {actionMessage.type === 'success' ? (
+                <button type="button" onClick={() => navigate('/scheduled')} className="ml-2 underline font-bold whitespace-nowrap">
+                  Open Scheduled Posts
+                </button>
+              ) : (
+                <button type="button" onClick={() => setActionMessage({ type: '', text: '' })} className="ml-2 font-bold text-xs">
+                  Close
+                </button>
+              )}
+            </div>
+          )}
+            </div>
         </div>
       )}
     </div>

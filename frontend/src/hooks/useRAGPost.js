@@ -156,6 +156,10 @@ export const useRAGPost = () => {
       });
       return [];
     }
+    if (!price.trim()) {
+      setFeedback({ type: 'error', message: 'Product Price is required.' });
+      return [];
+    }
     if (pricingErrors.price || pricingErrors.discount) {
       setFeedback({ type: 'error', message: pricingErrors.price || pricingErrors.discount });
       return [];
@@ -179,7 +183,7 @@ export const useRAGPost = () => {
       if (data.success || data.caption || data.posts) {
         const generatedPosts = data.posts || [{ caption: data.caption || data.text, platform: 'Facebook' }];
         setPosts(generatedPosts);
-        setCaptionMeta({ aiUsed: data.aiUsed !== false, structure: data.structure || '', language: data.language, tone: data.tone });
+        setCaptionMeta({ aiUsed: data.aiUsed !== false, aiError: data.aiError || '', structure: data.structure || '', language: data.language, tone: data.tone });
         return generatedPosts;
       }
       setFeedback({ type: 'error', message: data.message || 'Failed to generate post.' });
@@ -216,7 +220,7 @@ export const useRAGPost = () => {
   };
 
   // Publish post + Photocard to Facebook Page
-  const publishToFacebook = async (captionText, targetPlatform = 'Facebook', photocardDataUrl = null, pageId = null) => {
+  const publishToFacebook = async (captionText, targetPlatform = 'Facebook', photocardDataUrl = null, pageId = null, extraUrlsOverride = null) => {
     setPublishing(true);
     clearFeedback();
 
@@ -224,7 +228,7 @@ export const useRAGPost = () => {
       const data = await facebookService.publishPost({
         caption: captionText,
         imageUrl: photocardDataUrl || imagePreviewUrl || null,
-        extraImageUrls,
+        extraImageUrls: extraUrlsOverride || extraImageUrls,
         platform: targetPlatform,
         pageId
       });
