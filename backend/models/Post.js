@@ -72,6 +72,23 @@ const postSchema = new mongoose.Schema(
       type: Number,
       default: 0
     },
+    // Post insights (views = Meta's replacement for impressions; needs read_insights)
+    viewsCount: {
+      type: Number,
+      default: 0
+    },
+    reachCount: {
+      type: Number,
+      default: 0
+    },
+    clicksCount: {
+      type: Number,
+      default: 0
+    },
+    insightsSyncedAt: {
+      type: Date,
+      default: null
+    },
     // Publishing lifecycle. Older records have no status (treated as drafts/published by facebookPostId).
     status: {
       type: String,

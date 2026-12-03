@@ -50,7 +50,7 @@ The access tokens never reach the browser. The one-time `oauth_code` can be used
 | `TOKEN_ENCRYPTION_KEY` | strongly recommended | 64 hex chars. `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. If missing, a key is derived from `JWT_SECRET` |
 | `JWT_SECRET` | yes | Long random string |
 | `FB_GRAPH_API_VERSION` | no | Default `v23.0`. Use a version Meta still supports |
-| `FB_OAUTH_SCOPES` | no | Default `public_profile,pages_show_list,pages_manage_posts,pages_read_engagement,pages_manage_metadata,pages_manage_engagement,pages_messaging` |
+| `FB_OAUTH_SCOPES` | no | Default `public_profile,pages_show_list,pages_manage_posts,pages_read_engagement,pages_manage_metadata,pages_manage_engagement,pages_messaging,read_insights` |
 | `FB_VERIFY_TOKEN` | yes for webhooks | Any random string. Paste the same value as the Verify Token in Meta → Webhooks |
 | `FB_LOGIN_CONFIG_ID` | no | Only for "Facebook Login for Business" configurations |
 | `ALLOW_GLOBAL_PAGE_FALLBACK` | no | `true` re-enables the old single-page `FB_PAGE_ID`/`FB_PAGE_ACCESS_TOKEN` mode for users without a selected Page. Default `false` |

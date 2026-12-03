@@ -19,6 +19,7 @@ import SavedPostsView from './components/SavedPostsView';
 import AutoReplyRules from './components/AutoReplyRules';
 import ScheduledPostsView from './components/ScheduledPostsView';
 import MyProfileView from './components/MyProfileView';
+import AnalyticsDashboard from './pages/AnalyticsDashboard';
 
 function AuthenticatedRoutes() {
   const { user, isAuthenticated, logout } = useAuth();
@@ -91,6 +92,7 @@ function AppRoutes() {
       <Route element={<AuthenticatedRoutes />}>
         <Route path="/" element={<Navigate to="/dashboard" replace />} />
         <Route path="/dashboard" element={<Dashboard />} />
+        <Route path="/analytics" element={<AnalyticsDashboard />} />
         <Route path="/generate" element={<RAGPostGenerator />} />
         <Route path="/photocards" element={<PhotocardGalleryView />} />
         <Route path="/history" element={<SavedPostsView />} />
