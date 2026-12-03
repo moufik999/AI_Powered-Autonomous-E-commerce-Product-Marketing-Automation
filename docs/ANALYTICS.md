@@ -33,7 +33,7 @@ Compares the selected period with the period of the same length before it and as
 a summary of what changed and why, before-vs-now highlights and suggestions. Reports are cached
 in memory for 30 minutes while the numbers are unchanged; `fresh=1` forces a new one. When Gemini
 is not configured or fails, a rule-based report is returned with `source: "rules"`.
-The dashboard shows it under the KPI tiles with an English / Bangla switch.
+It has its own page, AI Progress (`/ai-progress`), with Page, period (7 days / 1 month / 3 months) and English / Bangla switches.
 
 ## Posts to repost (low engagement)
 

@@ -11,6 +11,7 @@ import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import OAuthCallbackPage from './pages/OAuthCallbackPage';
 import PrivacyPolicyPage from './pages/PrivacyPolicyPage';
+import AiProgress from './pages/AiProgress';
 import DashboardLayout from './layouts/DashboardLayout';
 import Dashboard from './pages/Dashboard';
 import RAGPostGenerator from './components/RAGPostGenerator';
@@ -92,6 +93,7 @@ function AppRoutes() {
         <Route path="/" element={<Navigate to="/dashboard" replace />} />
         <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/analytics" element={<Navigate to="/dashboard" replace />} />
+        <Route path="/ai-progress" element={<AiProgress />} />
         <Route path="/generate" element={<RAGPostGenerator />} />
         <Route path="/photocards" element={<PhotocardGalleryView />} />
         <Route path="/history" element={<SavedPostsView />} />

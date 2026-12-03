@@ -55,6 +55,11 @@ export const DEFAULT_MENU_ITEMS = [
     path: '/dashboard',
   },
   {
+    id: 'ai-progress',
+    label: 'AI Progress',
+    path: '/ai-progress',
+  },
+  {
     id: 'generate',
     label: 'AI Post Generator',
     path: '/generate',

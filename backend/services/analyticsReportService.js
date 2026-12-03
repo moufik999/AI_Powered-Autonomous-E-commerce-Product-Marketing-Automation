@@ -90,9 +90,10 @@ const ruleReport = (facts, lang) => {
   const suggestions = [];
   if (facts.bestPostingTime) {
     const { weekday, hour } = facts.bestPostingTime;
+    const time = `${hour % 12 === 0 ? 12 : hour % 12} ${hour < 12 ? 'AM' : 'PM'}`;
     suggestions.push(bn
-      ? `${weekday} ${hour}:00 টার দিকে পোস্ট করলে সবচেয়ে বেশি রেসপন্স আসে।`
-      : `Posts around ${weekday} ${hour}:00 get the most response. Schedule more posts then.`);
+      ? `${weekday} ${time}-এর দিকে পোস্ট করলে সবচেয়ে বেশি রেসপন্স আসে।`
+      : `Posts around ${weekday} ${time} get the most response. Schedule more posts then.`);
   }
   if (by['Posts published'].currentPeriod < by['Posts published'].previousPeriod) {
     suggestions.push(bn ? 'আগের চেয়ে কম পোস্ট হয়েছে, নিয়মিত পোস্ট করুন।' : 'You posted less than before. Post more regularly.');
