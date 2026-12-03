@@ -14,7 +14,6 @@ import { facebookService } from '../services/facebookService';
 const CARDS = [
   {
     key: 'commentReply',
-    icon: '💬',
     title: 'Comment auto reply (public)',
     description: 'Replies under every new comment on your Page posts. Use {name} for the commenter’s name.',
     statKey: 'commentRepliesSent',
@@ -26,7 +25,6 @@ const CARDS = [
   },
   {
     key: 'privateReply',
-    icon: '📩',
     title: 'Comment to inbox (private message)',
     description: 'Sends a Messenger message to the person who commented. Facebook allows one per comment, within 7 days.',
     statKey: 'privateRepliesSent',
@@ -38,7 +36,6 @@ const CARDS = [
   },
   {
     key: 'welcomeMessage',
-    icon: '👋',
     title: 'Messenger welcome message',
     description: 'Sent when someone taps "Get Started" or messages your Page for the first time (once per person).',
     statKey: 'welcomeMessagesSent',
@@ -50,7 +47,6 @@ const CARDS = [
   },
   {
     key: 'inboxReply',
-    icon: '🤖',
     title: 'Inbox auto reply (every later message)',
     description: 'Optional. Replies to every later Messenger message. Leave off if a person answers the inbox.',
     statKey: 'inboxRepliesSent',
@@ -226,8 +222,8 @@ export default function AutoReplyRules() {
         >
           <span>
             {pageInfo.webhookSubscribed
-              ? `✓ ${pageInfo.name || 'This Page'} is receiving comments and messages.`
-              : `⚠ ${pageInfo.name || 'This Page'} is not subscribed to webhooks${pageInfo.webhookError ? `: ${pageInfo.webhookError}` : '.'}`}
+              ? `${pageInfo.name || 'This Page'} is receiving comments and messages.`
+              : `${pageInfo.name || 'This Page'} is not subscribed to webhooks${pageInfo.webhookError ? `: ${pageInfo.webhookError}` : '.'}`}
           </span>
           <button
             type="button"
@@ -264,7 +260,7 @@ export default function AutoReplyRules() {
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <h3 className="text-sm font-bold text-gray-900 dark:text-white">
-                      {card.icon} {card.title}
+                      {card.title}
                     </h3>
                     <p className="text-[11px] text-gray-600 dark:text-gray-400">{card.description}</p>
                   </div>

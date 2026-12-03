@@ -77,15 +77,13 @@ function ScheduledPostCard({ post, onChanged }) {
     <div className="p-4 rounded-2xl bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 shadow-sm flex flex-col sm:flex-row gap-4">
       {post.photocardUrl ? (
         <img src={post.photocardUrl} alt="" className="w-full sm:w-32 h-32 object-cover rounded-xl border border-gray-200 dark:border-white/10 shrink-0" />
-      ) : (
-        <div className="w-full sm:w-32 h-32 rounded-xl bg-gray-100 dark:bg-white/10 flex items-center justify-center text-3xl shrink-0">📝</div>
-      )}
+      ) : null}
 
       <div className="flex-1 min-w-0 space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge status={post.status} />
           <span className="text-xs font-bold text-gray-900 dark:text-white">
-            🗓️ {new Date(post.scheduledAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short', hour12: true })}
+            {new Date(post.scheduledAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short', hour12: true })}
           </span>
           <span className="text-xs text-gray-600 dark:text-slate-400">→ {post.facebookPageName || 'Facebook Page'}</span>
           {post.status === 'published' && facebookPostUrl(post) && (
@@ -152,7 +150,7 @@ function ScheduledPostCard({ post, onChanged }) {
                   Edit
                 </button>
                 <button type="button" onClick={cancel} disabled={busy} className="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold disabled:opacity-60">
-                  {busy ? 'Cancelling...' : '✕ Cancel post'}
+                  {busy ? 'Cancelling...' : 'Cancel post'}
                 </button>
               </>
             )}

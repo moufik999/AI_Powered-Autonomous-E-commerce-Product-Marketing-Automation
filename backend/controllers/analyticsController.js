@@ -3,6 +3,8 @@
  */
 
 const analyticsService = require('../services/analyticsService');
+const analyticsReportService = require('../services/analyticsReportService');
+const repostService = require('../services/repostService');
 const facebookPageService = require('../services/facebookPageService');
 const { asyncHandler } = require('../middleware/errorMiddleware');
 const { successResponse, errorResponse } = require('../utils/apiResponse');
@@ -56,3 +58,35 @@ exports.refreshStats = asyncHandler(async (req, res) => {
     data
   });
 });
+
+exports.getAiReport = asyncHandler(async (req, res) => {
+  const pageId = await checkPage(req, res);
+  if (pageId === null) return undefined;
+  const data = await analyticsReportService.periodReport(req.user, {
+    pageId,
+    days: req.query.days,
+    tz: req.query.tz,
+    lang: req.query.lang,
+    fresh: req.query.fresh === '1'
+  });
+  noStore(res);
+  return successResponse(res, { statusCode: 200, data });
+});
+
+exports.getRepostSuggestions = asyncHandler(async (req, res) => {
+  const pageId = await checkPage(req, res);
+  if (pageId === null) return undefined;
+  const data = await repostService.suggestions(req.user, { pageId });
+  noStore(res);
+  return successResponse(res, { statusCode: 200, data });
+});
+
+const repostAction = (action) =>
+  asyncHandler(async (req, res) => {
+    const data = await repostService[action](req.user, req.params.postId);
+    if (!data) return errorResponse(res, { statusCode: 404, message: 'Post not found.', code: 'POST_NOT_FOUND' });
+    return successResponse(res, { statusCode: 200, data });
+  });
+
+exports.dismissRepostSuggestion = repostAction('dismiss');
+exports.markReposted = repostAction('markReposted');

@@ -186,6 +186,18 @@ class AnalyticsService {
       row.engagement += engagementOf(p);
       catMap.set(name, row);
     }
+    const prevCatMap = new Map();
+    for (const p of previous) {
+      const name = (p.category || '').trim() || 'Uncategorized';
+      const row = prevCatMap.get(name) || { category: name, posts: 0, engagement: 0 };
+      row.posts += 1;
+      row.engagement += engagementOf(p);
+      prevCatMap.set(name, row);
+    }
+    const previousCategories = [...prevCatMap.values()]
+      .sort((a, b) => b.engagement - a.engagement)
+      .slice(0, 8);
+
     const categories = [...catMap.values()]
       .map((c) => ({ ...c, avgEngagement: Math.round((c.engagement / c.posts) * 10) / 10 }))
       .sort((a, b) => b.engagement - a.engagement)
@@ -213,6 +225,7 @@ class AnalyticsService {
       heatmap,
       bestSlot,
       categories,
+      previousCategories,
       statusCounts,
       topPosts,
       lastSyncedAt: lastSynced ? new Date(lastSynced) : null

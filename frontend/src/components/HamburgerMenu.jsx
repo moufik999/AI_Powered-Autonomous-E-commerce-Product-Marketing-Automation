@@ -41,7 +41,7 @@ function MenuUserChip({ onClick }) {
       <div className="min-w-0">
         <div className="text-sm font-bold text-gray-900 dark:text-white truncate">{name}</div>
         <div className="text-[11px] text-gray-600 dark:text-gray-400 truncate">
-          {selectedPage ? `📄 ${selectedPage.name}` : user.facebookId ? 'No Page selected' : user.email}
+          {selectedPage ? selectedPage.name : user.facebookId ? 'No Page selected' : user.email}
         </div>
       </div>
     </button>
@@ -53,56 +53,42 @@ export const DEFAULT_MENU_ITEMS = [
     id: 'dashboard',
     label: 'Dashboard',
     path: '/dashboard',
-    icon: '📊'
-  },
-  {
-    id: 'analytics',
-    label: 'Analytics',
-    path: '/analytics',
-    icon: '📈'
   },
   {
     id: 'generate',
     label: 'AI Post Generator',
     path: '/generate',
-    icon: '⚡'
   },
   {
     id: 'photocards',
     label: 'Photocard',
     path: '/photocards',
-    icon: '🎨'
   },
   {
     id: 'scheduled',
     label: 'Scheduled Posts',
     path: '/scheduled',
-    icon: '🗓️'
   },
   {
     id: 'history',
     label: 'All Posts',
     path: '/history',
-    icon: '📑'
   },
   {
     id: 'auto-reply',
     label: 'Auto Reply',
     path: '/auto-reply',
-    icon: '💬'
   },
   {
     id: 'profile',
     label: 'My Profile',
     path: '/profile',
-    icon: '👤',
     isProfile: true
   },
   {
     id: 'signout',
     label: 'Sign Out',
     path: '/login',
-    icon: '🚪',
     isSignout: true
   }
 ];
@@ -110,7 +96,8 @@ export const DEFAULT_MENU_ITEMS = [
 export default function HamburgerMenu({
   items = DEFAULT_MENU_ITEMS,
   onSignOut,
-  onClose
+  onClose,
+  badges = {}
 }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -143,7 +130,7 @@ export default function HamburgerMenu({
         onClick={() => handleItemClick(item)}
         className={[
           /* ── base box ── */
-          'w-full text-left px-5 py-3.5 rounded-xl',
+          'w-full text-left px-4 py-3 rounded-xl',
           'border transition-all duration-300 cursor-pointer',
           'font-semibold text-[15px] tracking-[0.01em]',
           /* ── default colours (dark / light) ── */
@@ -163,7 +150,17 @@ export default function HamburgerMenu({
             : '',
         ].join(' ')}
       >
-        {item.label}
+        <span className="flex items-center justify-between gap-2">
+          <span>{item.label}</span>
+          {badges[item.id] > 0 && (
+            <span
+              className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-rose-600 text-white text-xs font-bold flex items-center justify-center"
+              title={`${badges[item.id]} post${badges[item.id] === 1 ? '' : 's'} to repost`}
+            >
+              {badges[item.id]}
+            </span>
+          )}
+        </span>
       </button>
     );
   };
@@ -171,7 +168,7 @@ export default function HamburgerMenu({
   return (
     /* Permanent full-height sidebar panel — same glassmorphism/background as the original nav.zipper */
     <nav
-      className="relative w-full md:w-[260px] md:h-full bg-[#F8F7F4] dark:bg-white/5 flex flex-col justify-between"
+      className="relative w-full h-full md:w-[260px] bg-[#F8F7F4] dark:bg-white/5 flex flex-col justify-between"
       style={{
         borderRadius: '20px',
         backdropFilter: 'blur(16px)',

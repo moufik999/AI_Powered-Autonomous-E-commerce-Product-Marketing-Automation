@@ -85,6 +85,15 @@ const postSchema = new mongoose.Schema(
       type: Number,
       default: 0
     },
+    // Low-engagement repost suggestions
+    lastRepostedAt: {
+      type: Date,
+      default: null
+    },
+    repostDismissedAt: {
+      type: Date,
+      default: null
+    },
     insightsSyncedAt: {
       type: Date,
       default: null

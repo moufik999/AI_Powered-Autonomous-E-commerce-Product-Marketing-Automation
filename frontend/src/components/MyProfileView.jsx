@@ -55,7 +55,7 @@ export default function MyProfileView({ userEmail, role = 'Merchant', onSignOut 
       <div className="pb-4 border-b border-gray-200 dark:border-white/10 flex items-center justify-between">
         <div>
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-600 dark:text-blue-300 text-xs font-semibold mb-2">
-            <span>👤</span> Authenticated Session
+            Authenticated Session
           </div>
           <h2 className="text-2xl font-black text-gray-900 dark:text-white tracking-tight">
             My Profile

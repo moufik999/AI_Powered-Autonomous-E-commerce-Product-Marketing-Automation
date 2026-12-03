@@ -174,7 +174,7 @@ export default function RegisterPage({ onRegisterSuccess, onNavigateLogin }) {
                     </label>
                     {confirmPassword && (
                       <span className={`text-[10px] font-bold ${isMatch ? 'text-emerald-400' : 'text-rose-400'}`}>
-                        {isMatch ? 'Matches ✓' : 'Mismatch ✕'}
+                        {isMatch ? 'Matches' : 'Does not match'}
                       </span>
                     )}
                   </div>
@@ -210,12 +210,9 @@ export default function RegisterPage({ onRegisterSuccess, onNavigateLogin }) {
           ) : (
             /* THUMBS UP CELEBRATION SCREEN */
             <div className="py-4 text-center space-y-5">
-              <div className="w-20 h-20 mx-auto rounded-3xl bg-gradient-to-tr from-emerald-600 to-teal-400 flex items-center justify-center text-3xl shadow-xl shadow-emerald-500/30 thumbs-up-pop">
-                👍
-              </div>
 
               <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 text-xs font-bold">
-                <span>✓</span> Account Created Successfully
+                Account Created Successfully
               </div>
 
               <div className="bg-slate-950/70 border border-slate-800 rounded-2xl p-4 text-left text-xs space-y-2">
@@ -233,7 +230,7 @@ export default function RegisterPage({ onRegisterSuccess, onNavigateLogin }) {
                 onClick={() => onRegisterSuccess(email)}
                 className="w-full py-3.5 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 font-bold rounded-xl text-sm shadow-lg transition active:scale-[0.99]"
               >
-                Proceed to Blank Dashboard ➔
+                Continue to Dashboard
               </button>
             </div>
           )}
