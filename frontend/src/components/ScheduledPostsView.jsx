@@ -7,6 +7,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { postService } from '../services/postService';
+import ScheduleTimePicker from './ScheduleTimePicker';
 
 const pad = (n) => String(n).padStart(2, '0');
 const toLocalInputValue = (date) => {
@@ -83,7 +84,7 @@ function ScheduledPostCard({ post, onChanged }) {
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge status={post.status} />
           <span className="text-xs font-bold text-gray-900 dark:text-white">
-            🗓️ {new Date(post.scheduledAt).toLocaleString()}
+            🗓️ {new Date(post.scheduledAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short', hour12: false })}
           </span>
           <span className="text-xs text-gray-600 dark:text-slate-400">→ {post.facebookPageName || 'Facebook Page'}</span>
           {post.status === 'scheduled' && (
@@ -103,13 +104,7 @@ function ScheduledPostCard({ post, onChanged }) {
               rows={5}
               className="w-full p-3 border border-gray-300 rounded-xl text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
-            <input
-              type="datetime-local"
-              value={when}
-              min={toLocalInputValue(new Date(Date.now() + 2 * 60 * 1000))}
-              onChange={(e) => setWhen(e.target.value)}
-              className="px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            />
+            <ScheduleTimePicker value={when} onChange={setWhen} />
           </div>
         ) : (
           <p className="text-xs text-gray-700 dark:text-slate-300 whitespace-pre-wrap line-clamp-4">{post.generatedCaption}</p>

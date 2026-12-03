@@ -12,6 +12,7 @@ import { photocardService } from '../services/photocardService';
 import { postService } from '../services/postService';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
+import ScheduleTimePicker from './ScheduleTimePicker';
 
 const CATEGORY_SUGGESTIONS = [
   'Gaming',
@@ -23,7 +24,7 @@ const CATEGORY_SUGGESTIONS = [
   'Home Decor'
 ];
 
-// "2026-12-03T18:30" in the browser's local time, for <input type="datetime-local">
+// "2026-12-03T18:30" in the browser's local time (24h)
 const toLocalInputValue = (date) => {
   const d = new Date(date);
   const pad = (n) => String(n).padStart(2, '0');
@@ -299,7 +300,7 @@ const RAGPostGenerator = () => {
       });
       setActionMessage({
         type: 'success',
-        text: `Scheduled for ${when.toLocaleString()} on ${selectedPage.name}. Manage it in Scheduled Posts.`
+        text: `Scheduled for ${when.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short', hour12: false })} on ${selectedPage.name}. Manage it in Scheduled Posts.`
       });
       setPreviewScheduleOpen(false);
       return true;
@@ -370,7 +371,6 @@ const RAGPostGenerator = () => {
 
   const isGenerating = postLoading || generatingPhotocard;
   const isBusy = isGenerating || publishing || scheduling;
-  const minScheduleValue = toLocalInputValue(new Date(Date.now() + 2 * 60 * 1000));
 
   return (
     <div className="max-w-3xl mx-auto p-6 sm:p-8 bg-white rounded-2xl shadow-xl border border-slate-100 font-sans">
@@ -607,17 +607,10 @@ const RAGPostGenerator = () => {
 
           {postMode === 'schedule' && (
             <div className="mt-3 p-3 rounded-xl bg-indigo-50 border border-indigo-200 flex flex-col sm:flex-row sm:items-center gap-2">
-              <label htmlFor="schedule-at" className="text-xs font-bold text-indigo-900 whitespace-nowrap">
+              <label className="text-xs font-bold text-indigo-900 whitespace-nowrap">
                 Publish on:
               </label>
-              <input
-                id="schedule-at"
-                type="datetime-local"
-                value={scheduleAt}
-                min={minScheduleValue}
-                onChange={(e) => setScheduleAt(e.target.value)}
-                className="flex-1 px-3 py-2 border border-indigo-300 rounded-lg text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
+              <ScheduleTimePicker value={scheduleAt} onChange={setScheduleAt} className="flex-1" />
               <span className="text-[11px] text-indigo-700">
                 Your local time{selectedPage ? ` · ${selectedPage.name}` : ''}
               </span>
@@ -861,13 +854,7 @@ const RAGPostGenerator = () => {
 
               {previewScheduleOpen && (
                 <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 flex flex-col sm:flex-row sm:items-center gap-2">
-                  <input
-                    type="datetime-local"
-                    value={scheduleAt}
-                    min={minScheduleValue}
-                    onChange={(e) => setScheduleAt(e.target.value)}
-                    className="flex-1 px-3 py-2 border border-indigo-300 rounded-lg text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
+                  <ScheduleTimePicker value={scheduleAt} onChange={setScheduleAt} className="flex-1" />
                   <button
                     type="button"
                     onClick={() => handleSchedule(post.caption, photocardResult?.finalImageUrl, scheduleAt)}
