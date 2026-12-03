@@ -206,7 +206,8 @@ class AiService {
     prompt = '',
     platform = 'Facebook',
     tone = 'Engaging & High-Converting',
-    storeName = ''
+    storeName = '',
+    previousCaption = ''
   }) {
     // Normalize inputs
     const finalProductName = (productName || prompt).trim();
@@ -232,7 +233,8 @@ class AiService {
           details: finalDetails,
           platform,
           tone,
-          storeName
+          storeName,
+          previousCaption: String(previousCaption || '').slice(0, 1500)
         });
 
         if (generatedCaption && generatedCaption.trim().length > 10) {
@@ -278,7 +280,8 @@ class AiService {
     details,
     platform,
     tone,
-    storeName
+    storeName,
+    previousCaption = ''
   }) {
     const pricingInfo = price
       ? (discount ? `Price: ${price}, Discount: ${discount} (Calculate and display both regular and offer price)` : `Price: ${price}`)
@@ -292,7 +295,11 @@ PRODUCT INPUTS:
 - Product Category: ${category}
 - Pricing & Discount: ${pricingInfo}
 ${details ? `- Additional Details/Instructions: ${details}` : ''}
-
+${previousCaption ? `
+REPOST: This product was posted before and got low engagement. The earlier caption was:
+"""${previousCaption}"""
+Write a completely NEW caption: a different opening hook, a different angle and structure, and do not reuse its sentences or hashtags. End with a question or call to action that invites comments.
+` : ''}
 STRICT GENERATION RULES:
 1. Base the post strictly on the provided Product Name ("${productName}") and Category ("${category}").
 2. PRICING RULE: Only include pricing if explicitly provided above. If price is omitted, NEVER invent or guess a price. If both Price and Discount are provided, calculate and display the deal clearly.

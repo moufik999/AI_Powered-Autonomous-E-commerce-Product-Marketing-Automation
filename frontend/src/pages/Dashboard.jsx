@@ -239,6 +239,96 @@ function PeriodReport({ totals, previous, days, pageId, reloadKey }) {
   );
 }
 
+const METRIC_NAMES = { reactions: 'reactions', comments: 'comments', shares: 'shares' };
+const plural = (n, word) => `${fmt(n)} ${n === 1 ? word : `${word}s`}`;
+
+/** Published posts that got far less response than usual, with a one-click repost. */
+function RepostSuggestions({ pageId, reloadKey, onRepost }) {
+  const [data, setData] = useState(null);
+  const [busyId, setBusyId] = useState('');
+
+  useEffect(() => {
+    let alive = true;
+    analyticsService
+      .getRepostSuggestions({ pageId })
+      .then((res) => { if (alive) setData(res?.data || null); })
+      .catch(() => { if (alive) setData(null); });
+    return () => { alive = false; };
+  }, [pageId, reloadKey]);
+
+  const dismiss = async (id) => {
+    setBusyId(id);
+    try {
+      await analyticsService.dismissRepost(id);
+      setData((d) => d && { ...d, posts: d.posts.filter((p) => p._id !== id), total: Math.max(0, d.total - 1) });
+      window.dispatchEvent(new Event('repost-suggestions-changed'));
+    } catch { /* keep it in the list */ } finally {
+      setBusyId('');
+    }
+  };
+
+  if (!data || !data.posts?.length) return null;
+  const base = data.baseline || {};
+
+  return (
+    <section className={`${card} p-5 border-rose-200 dark:border-rose-500/30`}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className={sectionTitle}>Posts to repost ({data.total})</h2>
+        <span className="text-xs text-gray-500 dark:text-gray-400">
+          Usual post: {fmt(base.reactions)} reactions, {fmt(base.comments)} comments, {fmt(base.shares)} shares
+        </span>
+      </div>
+      <p className="mt-1 text-sm text-gray-700 dark:text-gray-300">
+        These posts got less than half the response your posts usually get. Repost them with a new AI caption and a new photocard.
+      </p>
+      <ul className="mt-4 divide-y divide-gray-100 dark:divide-white/5">
+        {data.posts.map((p) => {
+          const weak = p.weakMetrics?.length ? p.weakMetrics.map((m) => METRIC_NAMES[m]).join(', ') : 'overall response';
+          return (
+            <li key={p._id} className="py-3 flex flex-col sm:flex-row sm:items-center gap-3">
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                {p.photocardUrl ? (
+                  <img src={p.photocardUrl} alt="" className="w-14 h-14 rounded-lg object-cover shrink-0 bg-gray-100 dark:bg-white/10" />
+                ) : (
+                  <div className="w-14 h-14 rounded-lg shrink-0 bg-gray-100 dark:bg-white/10" />
+                )}
+                <div className="min-w-0">
+                  <div className="font-semibold text-gray-900 dark:text-white truncate">{p.productName}</div>
+                  <div className="text-xs text-gray-500 dark:text-gray-400">
+                    {p.daysAgo} days ago{p.facebookPageName ? ` on ${p.facebookPageName}` : ''}
+                  </div>
+                  <div className="text-sm text-gray-800 dark:text-gray-200 tabular-nums">
+                    {plural(p.stats.reactions, 'reaction')}, {plural(p.stats.comments, 'comment')}, {plural(p.stats.shares, 'share')}
+                    <span className="font-bold text-rose-700 dark:text-rose-400"> ({p.percentOfUsual}% of usual)</span>
+                  </div>
+                  <div className="text-xs text-gray-600 dark:text-gray-400">Low: {weak}</div>
+                </div>
+              </div>
+              <div className="flex gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onRepost(p)}
+                  className="px-3.5 py-2 text-sm font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700"
+                >
+                  Repost with new design
+                </button>
+                <button
+                  type="button"
+                  disabled={busyId === p._id}
+                  onClick={() => dismiss(p._id)}
+                  className="px-3 py-2 text-sm font-semibold rounded-lg border border-gray-200 dark:border-white/10 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5 disabled:opacity-50"
+                >
+                  Dismiss
+                </button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 function Legend({ colors }) {
   return (
     <div className="flex flex-wrap gap-4 text-xs text-gray-700 dark:text-gray-300">
@@ -723,6 +813,7 @@ export default function Dashboard() {
             />
           </div>
           <PeriodReport totals={t} previous={prev} days={days} pageId={pageId} reloadKey={overview?.to} />
+          <RepostSuggestions pageId={pageId} reloadKey={overview?.to} onRepost={(p) => navigate('/generate', { state: { repost: p } })} />
 
           {!hasPosts && (
             <div className={`${card} p-6 text-center`}>

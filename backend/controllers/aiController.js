@@ -25,7 +25,8 @@ exports.generatePost = asyncHandler(async (req, res) => {
     prompt,
     platform = 'Facebook',
     tone,
-    pageId = null
+    pageId = null,
+    previousCaption = ''
   } = req.body;
 
   // Name the post after the user's own Facebook Page (never a hardcoded store)
@@ -49,7 +50,8 @@ exports.generatePost = asyncHandler(async (req, res) => {
     prompt,
     platform,
     tone,
-    storeName
+    storeName,
+    previousCaption
   });
 
   // Record generation draft if database is connected

@@ -16,6 +16,7 @@ import React, { useState, useEffect } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { FaLightbulb, FaRegLightbulb } from 'react-icons/fa';
 import HamburgerMenu from '../components/HamburgerMenu';
+import { analyticsService } from '../services/analyticsService';
 
 export default function DashboardLayout({ userEmail, onSignOut }) {
   const [theme, setTheme] = useState(() => {
@@ -46,6 +47,20 @@ export default function DashboardLayout({ userEmail, onSignOut }) {
     setMenuOpen(false);
   }, [location.pathname]);
 
+  // Number of low-engagement posts waiting to be reposted (badge on Dashboard)
+  const [repostCount, setRepostCount] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      analyticsService
+        .getRepostSuggestions()
+        .then((res) => { if (alive) setRepostCount(res?.data?.total || 0); })
+        .catch(() => {});
+    load();
+    window.addEventListener('repost-suggestions-changed', load);
+    return () => { alive = false; window.removeEventListener('repost-suggestions-changed', load); };
+  }, [location.pathname]);
+
   const toggleTheme = () => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   };
@@ -58,14 +73,15 @@ export default function DashboardLayout({ userEmail, onSignOut }) {
         <button
           type="button"
           onClick={() => setMenuOpen(true)}
-          aria-label="Open menu"
-          className="w-10 h-10 -ml-2 rounded-xl flex items-center justify-center text-gray-800 dark:text-gray-100 hover:bg-black/5 dark:hover:bg-white/10"
+          aria-label={repostCount ? `Open menu, ${repostCount} posts to repost` : 'Open menu'}
+          className="relative w-10 h-10 -ml-2 rounded-xl flex items-center justify-center text-gray-800 dark:text-gray-100 hover:bg-black/5 dark:hover:bg-white/10"
         >
           <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
             <line x1="3" y1="6" x2="19" y2="6" />
             <line x1="3" y1="11" x2="19" y2="11" />
             <line x1="3" y1="16" x2="19" y2="16" />
           </svg>
+          {repostCount > 0 && <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-rose-600 ring-2 ring-[#F8F7F4] dark:ring-black" />}
         </button>
         <span className="font-black tracking-tight text-gray-900 dark:text-white">OmniMarket AI</span>
       </div>
@@ -81,7 +97,7 @@ export default function DashboardLayout({ userEmail, onSignOut }) {
           menuOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <HamburgerMenu onSignOut={onSignOut} onClose={() => setMenuOpen(false)} />
+        <HamburgerMenu onSignOut={onSignOut} onClose={() => setMenuOpen(false)} badges={{ dashboard: repostCount }} />
       </aside>
 
       {/* ── Pull-String Lightbulb Button (Top-Right, unchanged) ───────────── */}

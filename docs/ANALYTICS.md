@@ -34,3 +34,16 @@ a summary of what changed and why, before-vs-now highlights and suggestions. Rep
 in memory for 30 minutes while the numbers are unchanged; `fresh=1` forces a new one. When Gemini
 is not configured or fails, a rule-based report is returned with `source: "rules"`.
 The dashboard shows it under the KPI tiles with an English / Bangla switch.
+
+## Posts to repost (low engagement)
+
+`GET /api/analytics/repost-suggestions[?pageId=]` lists published posts that got less than half of the
+Page's usual engagement (median of reactions + comments + shares over the last 90 days, needs at least
+4 posts with stats). A post is only judged 3 to 60 days after publishing, and is not suggested again
+for 14 days after it was reposted. `POST /api/analytics/repost-suggestions/:postId/dismiss` hides one;
+`POST /api/analytics/repost-suggestions/:postId/reposted` records a repost.
+
+The dashboard shows the list and a count badge on the Dashboard menu item (a dot on the mobile menu
+button). "Repost with new design" opens the AI Post Generator prefilled with the product; the earlier
+caption is sent as `previousCaption` so Gemini writes a completely different one, and a new photocard
+is generated. Nothing is posted automatically: the user reviews it, then publishes or schedules it.

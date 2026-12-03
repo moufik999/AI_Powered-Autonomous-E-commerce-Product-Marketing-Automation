@@ -96,7 +96,8 @@ export const DEFAULT_MENU_ITEMS = [
 export default function HamburgerMenu({
   items = DEFAULT_MENU_ITEMS,
   onSignOut,
-  onClose
+  onClose,
+  badges = {}
 }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -149,7 +150,17 @@ export default function HamburgerMenu({
             : '',
         ].join(' ')}
       >
-        {item.label}
+        <span className="flex items-center justify-between gap-2">
+          <span>{item.label}</span>
+          {badges[item.id] > 0 && (
+            <span
+              className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-rose-600 text-white text-xs font-bold flex items-center justify-center"
+              title={`${badges[item.id]} post${badges[item.id] === 1 ? '' : 's'} to repost`}
+            >
+              {badges[item.id]}
+            </span>
+          )}
+        </span>
       </button>
     );
   };

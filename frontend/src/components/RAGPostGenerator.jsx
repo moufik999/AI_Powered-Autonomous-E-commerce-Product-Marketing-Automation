@@ -11,7 +11,8 @@ import { removeImageBackground } from '../utils/photocardCompositor';
 import { photocardService } from '../services/photocardService';
 import { postService } from '../services/postService';
 import { useAuth } from '../context/AuthContext';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { analyticsService } from '../services/analyticsService';
 import ScheduleTimePicker from './ScheduleTimePicker';
 
 const CATEGORY_SUGGESTIONS = [
@@ -68,6 +69,9 @@ const RAGPostGenerator = () => {
   } = useRAGPost();
   const { user, selectedPage } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  // Set when the user came from "Repost with new design" on the dashboard
+  const [repostOf, setRepostOf] = useState(null);
   const activeUserEmail = user?.email || localStorage.getItem('userEmail') || '';
 
   const [isDragging, setIsDragging] = useState(false);
@@ -92,6 +96,31 @@ const RAGPostGenerator = () => {
   const [scheduling, setScheduling] = useState(false);
   const [previewScheduleOpen, setPreviewScheduleOpen] = useState(false);
   const [actionMessage, setActionMessage] = useState({ type: '', text: '' });
+
+  useEffect(() => {
+    const repost = location.state?.repost;
+    if (!repost?._id) return;
+    setRepostOf(repost);
+    setProductName(String(repost.productName || ''));
+    setCategory(String(repost.category || ''));
+    setPrice(String(repost.price ?? ''));
+    setDiscount(String(repost.discount ?? ''));
+    setDetails(String(repost.productDetails || ''));
+    // Drop the router state so a page refresh does not prefill again
+    navigate(location.pathname, { replace: true, state: null });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const finishRepost = async () => {
+    if (!repostOf?._id) return;
+    try {
+      await analyticsService.markReposted(repostOf._id);
+      window.dispatchEvent(new Event('repost-suggestions-changed'));
+    } catch (err) {
+      console.debug('Could not mark repost:', err.message);
+    }
+    setRepostOf(null);
+  };
 
   const fileInputRef = useRef(null);
   const previewRef = useRef(null);
@@ -207,7 +236,7 @@ const RAGPostGenerator = () => {
     setPreviewScheduleOpen(false);
 
     const [generatedPosts, photocard] = await Promise.all([
-      generatePostText(null, { pageId: selectedPage?.pageId }),
+      generatePostText(null, { pageId: selectedPage?.pageId, previousCaption: repostOf?.generatedCaption || undefined }),
       generatePhotocard()
     ]);
     const caption = generatedPosts?.[0]?.caption || photocard?.analysis?.marketingHeadline || '';
@@ -293,6 +322,7 @@ const RAGPostGenerator = () => {
         text: `Scheduled for ${when.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short', hour12: true })} on ${selectedPage.name}. Manage it in Scheduled Posts.`
       });
       setPreviewScheduleOpen(false);
+      await finishRepost();
       return true;
     } catch (err) {
       setActionMessage({ type: 'error', text: `Scheduling failed: ${err.message}` });
@@ -341,6 +371,7 @@ const RAGPostGenerator = () => {
           console.debug('Failed to sync published post ID to Mongo:', e.message);
         }
       }
+      await finishRepost();
       alert(`Post and Photocard successfully published to ${result.data?.pageName || selectedPage.name}!`);
     } else {
       alert(`Publishing failed: ${result.message}`);
@@ -367,9 +398,23 @@ const RAGPostGenerator = () => {
       {/* 1. Header (Cleaned up: Strictly "Generate Market Post") */}
       <div className="pb-4 border-b border-gray-100 mb-6 flex items-center justify-between">
         <h2 className="text-2xl font-extrabold text-gray-900 tracking-tight">
-          Generate Market Post
+          {repostOf ? 'Repost with a new design' : 'Generate Market Post'}
         </h2>
       </div>
+
+      {repostOf && (
+        <div className="mb-6 p-4 rounded-xl bg-indigo-50 border border-indigo-200 text-sm text-indigo-900">
+          <div className="font-bold">Reposting: {repostOf.productName}</div>
+          <p className="mt-1">
+            The first post got {repostOf.percentOfUsual}% of your usual response. The product details are filled in below.
+            Add the product photo again, then create the post: AI will write a completely new caption and design a new photocard.
+            Review it, then publish or schedule it.
+          </p>
+          <button type="button" onClick={() => setRepostOf(null)} className="mt-2 text-xs font-semibold underline">
+            Cancel repost
+          </button>
+        </div>
+      )}
 
       {/* Error Feedback Banner */}
       {feedback.type === 'error' && feedback.message && (
