@@ -122,20 +122,14 @@ export default function SavedPostsView({ userEmail, onNavigateToGenerator }) {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs font-semibold mb-2">
-            <span>💾</span> Database History
-          </div>
           <div className="flex items-center gap-3">
             <h2 className="text-2xl font-black text-white tracking-tight">
-              Saved Posts
+              All Posts
             </h2>
             <span className="px-3 py-1 rounded-full bg-blue-500/10 border border-blue-500/30 text-blue-300 text-xs font-bold">
-              Total Saved Posts: {posts.length}
+              {posts.length}
             </span>
           </div>
-          <p className="text-slate-400 text-xs sm:text-sm mt-1">
-            Browse saved marketing posts, branded photocards, and live Facebook engagement statistics.
-          </p>
         </div>
 
         <div className="flex items-center gap-3">
@@ -249,11 +243,20 @@ export default function SavedPostsView({ userEmail, onNavigateToGenerator }) {
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
                   <div className="lg:col-span-5 flex flex-col items-center space-y-2.5">
                     <div className="relative aspect-square w-full rounded-2xl bg-black/30 border border-white/10 overflow-hidden shadow-lg group">
-                      {imageUrl ? (
+                      {imageUrl && fbUrl ? (
+                        <a href={fbUrl} target="_blank" rel="noopener noreferrer" title="Open this post on Facebook" className="block w-full h-full">
+                          <img
+                            src={imageUrl}
+                            alt={post.productName}
+                            className="w-full h-full object-cover transition duration-300 group-hover:scale-105"
+                            loading="lazy"
+                          />
+                        </a>
+                      ) : imageUrl ? (
                         <img
                           src={imageUrl}
                           alt={post.productName}
-                          className="w-full h-full object-cover transition duration-300 group-hover:scale-105"
+                          className="w-full h-full object-cover"
                           loading="lazy"
                         />
                       ) : (
@@ -262,13 +265,6 @@ export default function SavedPostsView({ userEmail, onNavigateToGenerator }) {
                         </div>
                       )}
 
-                      {(post.facebookPageName || post.facebookPageId) && (
-                        <div className="absolute top-2.5 left-2.5 pointer-events-none">
-                          <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase bg-slate-900/80 backdrop-blur-md text-amber-300 border border-white/15">
-                            {post.facebookPageName || pageNameFor(post.facebookPageId)}
-                          </span>
-                        </div>
-                      )}
                       {fbUrl && (
                         <div className="absolute bottom-2.5 right-2.5 pointer-events-none opacity-0 group-hover:opacity-100 transition">
                           <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-blue-600 text-white shadow">View on Facebook ↗</span>
@@ -276,21 +272,32 @@ export default function SavedPostsView({ userEmail, onNavigateToGenerator }) {
                       )}
                     </div>
 
-                    <button
-                      onClick={() => handleDownload(post)}
-                      disabled={isDownloading || !imageUrl}
-                      className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs shadow-md shadow-emerald-500/20 transition flex items-center justify-center gap-2 active:scale-95 disabled:opacity-50"
-                    >
-                      <span>{isDownloading ? '⏳' : '💾'}</span>
-                      <span>{isDownloading ? 'Downloading...' : 'Download Photocard'}</span>
-                    </button>
+                    <div className={`w-full grid gap-2 ${fbUrl ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                      {fbUrl && (
+                        <a
+                          href={fbUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="w-full py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-md transition flex items-center justify-center active:scale-95"
+                        >
+                          Open on Facebook
+                        </a>
+                      )}
+                      <button
+                        onClick={() => handleDownload(post)}
+                        disabled={isDownloading || !imageUrl}
+                        className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs shadow-md shadow-emerald-500/20 transition flex items-center justify-center active:scale-95 disabled:opacity-50"
+                      >
+                        {isDownloading ? 'Downloading...' : 'Download Photocard'}
+                      </button>
+                    </div>
                   </div>
 
                   <div className="lg:col-span-7 flex flex-col justify-between space-y-4">
                     <div className="space-y-2">
                       <div className="flex items-center justify-between">
                         <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
-                          <span>✨</span> Generated Caption
+                          Caption
                         </span>
 
                         <button
@@ -311,7 +318,7 @@ export default function SavedPostsView({ userEmail, onNavigateToGenerator }) {
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
                           <span className="text-[11px] font-bold text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
-                            <span>📊</span> Facebook Post Insights
+                            Facebook Insights
                           </span>
                           {post.syncedAt && (
                             <span className="text-[9px] text-slate-400 font-mono hidden sm:inline">
