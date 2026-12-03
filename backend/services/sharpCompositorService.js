@@ -322,7 +322,7 @@ class SharpCompositorService {
           <text x="${W / 2}" y="238" font-family="${SANS}" font-weight="900" font-style="italic" font-size="96" fill="#111827" text-anchor="middle" letter-spacing="4">FLASH SALE</text>
         </g>
         ${this._multiline(nameLines, 60, 380, 46, { size: 38, weight: 900, color: '#ffffff', glow: true })}
-        <text x="60" y="${380 + nameLines.length * 46 + 6}" font-family="${SANS}" font-weight="700" font-size="22" fill="${yellow}" letter-spacing="2">LIMITED TIME ONLY</text>
+        <text x="60" y="${380 + nameLines.length * 46 + 6}" font-family="${SANS}" font-weight="700" font-size="22" fill="${yellow}" letter-spacing="2">${this._esc(data.headline ? this._truncate(data.headline.toUpperCase(), 34) : 'LIMITED TIME ONLY')}</text>
         ${this._burst(220, 640, 150, data.discount ? data.discountLabel : 'HOT', data.discount ? 'OFF' : 'DEAL', { fill: yellow, ring: '#111827', text: '#111827', spikes: 18 })}
         ${this._priceTag(60, H - 200, data, { bg: '#111827', accent: yellow, align: 'start', width: 420 })}
         <rect x="0" y="${H - 64}" width="${W}" height="64" fill="#111827" />
