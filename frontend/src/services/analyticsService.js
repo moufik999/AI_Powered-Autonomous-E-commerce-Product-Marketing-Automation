@@ -1,0 +1,14 @@
+import { request } from './api';
+
+const query = ({ pageId = '', days = 30 } = {}) => {
+  const params = new URLSearchParams({ days: String(days), tz: String(new Date().getTimezoneOffset()), _t: String(Date.now()) });
+  if (pageId) params.set('pageId', pageId);
+  return params.toString();
+};
+
+export const analyticsService = {
+  getOverview: (opts) => request(`/analytics/overview?${query(opts)}`, { method: 'GET', cache: 'no-store' }),
+  getPageInsights: (opts) => request(`/analytics/page-insights?${query(opts)}`, { method: 'GET', cache: 'no-store' }),
+  refreshStats: ({ pageId = '' } = {}) =>
+    request('/analytics/refresh', { method: 'POST', body: JSON.stringify({ pageId }) })
+};

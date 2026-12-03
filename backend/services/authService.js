@@ -21,6 +21,7 @@ const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '24h';
 // pages_manage_metadata  -> subscribe Pages to webhooks (/{page-id}/subscribed_apps)
 // pages_manage_engagement -> reply to comments
 // pages_messaging         -> private replies, welcome message, inbox replies
+// read_insights           -> Analytics dashboard (Page views, follows, post views)
 const DEFAULT_FACEBOOK_OAUTH_SCOPES = [
   'public_profile',
   'pages_show_list',
@@ -28,7 +29,8 @@ const DEFAULT_FACEBOOK_OAUTH_SCOPES = [
   'pages_read_engagement',
   'pages_manage_metadata',
   'pages_manage_engagement',
-  'pages_messaging'
+  'pages_messaging',
+  'read_insights'
 ];
 
 const getFacebookScopes = () => {

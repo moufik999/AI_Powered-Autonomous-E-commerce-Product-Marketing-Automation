@@ -14,6 +14,7 @@ const facebookRoutes = require('./routes/facebookRoutes');
 const productRoutes = require('./routes/productRoutes');
 const photocardRoutes = require('./routes/photocardRoutes');
 const postRoutes = require('./routes/postRoutes');
+const analyticsRoutes = require('./routes/analyticsRoutes');
 const facebookController = require('./controllers/facebookController');
 const cronController = require('./controllers/cronController');
 const { notFound, errorHandler } = require('./middleware/errorMiddleware');
@@ -148,6 +149,7 @@ app.use('/api/facebook', facebookRoutes);
 app.use('/api/products', productRoutes);
 app.use('/api/photocard', photocardRoutes);
 app.use('/api/posts', postRoutes);
+app.use('/api/analytics', analyticsRoutes);
 
 // 5.1. Scheduled-post publisher (Vercel Cron / external cron, CRON_SECRET protected)
 app.get('/api/cron/publish-scheduled', cronController.publishScheduled);
