@@ -143,7 +143,7 @@ export default function HamburgerMenu({
         onClick={() => handleItemClick(item)}
         className={[
           /* ── base box ── */
-          'w-full text-left px-5 py-3.5 rounded-xl',
+          'w-full text-left px-4 py-3 rounded-xl',
           'border transition-all duration-300 cursor-pointer',
           'font-semibold text-[15px] tracking-[0.01em]',
           /* ── default colours (dark / light) ── */
@@ -163,7 +163,10 @@ export default function HamburgerMenu({
             : '',
         ].join(' ')}
       >
-        {item.label}
+        <span className="inline-flex items-center gap-3">
+          <span aria-hidden="true" className="w-5 text-center text-base leading-none">{item.icon}</span>
+          <span>{item.label}</span>
+        </span>
       </button>
     );
   };
@@ -171,7 +174,7 @@ export default function HamburgerMenu({
   return (
     /* Permanent full-height sidebar panel — same glassmorphism/background as the original nav.zipper */
     <nav
-      className="relative w-full md:w-[260px] md:h-full bg-[#F8F7F4] dark:bg-white/5 flex flex-col justify-between"
+      className="relative w-full h-full md:w-[260px] bg-[#F8F7F4] dark:bg-white/5 flex flex-col justify-between"
       style={{
         borderRadius: '20px',
         backdropFilter: 'blur(16px)',
