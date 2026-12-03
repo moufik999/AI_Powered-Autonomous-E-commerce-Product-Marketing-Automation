@@ -27,6 +27,13 @@ const facebookPageService = require('./facebookPageService');
 const connectionHealthService = require('./connectionHealthService');
 const logger = require('../utils/logger');
 
+// Extra photos for a multi-photo post (the photocard is always the first photo)
+const cleanExtraImages = (list) =>
+  (Array.isArray(list) ? list : [])
+    .map((u) => (typeof u === 'string' ? u.trim() : ''))
+    .filter((u) => /^https?:\/\//i.test(u))
+    .slice(0, 9);
+
 const MIN_LEAD_MS = 60 * 1000; // must be at least 1 minute in the future
 const MAX_LEAD_MS = 180 * 24 * 60 * 60 * 1000; // 6 months
 const FB_NATIVE_MIN_MS = 11 * 60 * 1000; // Facebook requires >= 10 min
@@ -62,9 +69,9 @@ class ScheduledPostService {
   /**
    * Try Facebook's native scheduler; returns null (=> server mode) if not eligible or it fails.
    */
-  async _tryNativeSchedule({ caption, imageUrl, target, when }) {
+  async _tryNativeSchedule({ caption, imageUrl, extraImageUrls = [], target, when }) {
     const lead = when.getTime() - Date.now();
-    const imageOk = !imageUrl || /^https?:\/\//i.test(imageUrl);
+    const imageOk = [imageUrl, ...extraImageUrls].every((u) => !u || /^https?:\/\//i.test(u));
     if (lead < FB_NATIVE_MIN_MS || lead > FB_NATIVE_MAX_MS || !imageOk) return null;
     if (String(process.env.FB_NATIVE_SCHEDULING || 'true').toLowerCase() === 'false') return null;
 
@@ -72,6 +79,7 @@ class ScheduledPostService {
       return await facebookService.schedulePostOnFacebook({
         caption,
         imageUrl,
+        extraImageUrls,
         pageId: target.pageId,
         pageAccessToken: target.pageAccessToken,
         scheduledAt: when
@@ -102,6 +110,7 @@ class ScheduledPostService {
       generatedCaption,
       photocardUrl = '',
       imageUrl = '',
+      extraImageUrls = [],
       scheduledAt,
       pageId = null,
       productName = '',
@@ -120,7 +129,8 @@ class ScheduledPostService {
 
     // Validates the Page belongs to the user and the token is usable *now*
     const target = await facebookPageService.getPublishTarget(user._id, pageId);
-    const native = await this._tryNativeSchedule({ caption: text, imageUrl: image, target, when });
+    const extras = cleanExtraImages(extraImageUrls);
+    const native = await this._tryNativeSchedule({ caption: text, imageUrl: image, extraImageUrls: extras, target, when });
 
     const fields = {
       userId: user._id.toString(),
@@ -132,6 +142,7 @@ class ScheduledPostService {
       discount,
       generatedCaption: text,
       photocardUrl: image,
+      extraImageUrls: extras,
       facebookPageId: target.pageId,
       facebookPageName: target.pageName,
       status: 'scheduled',
@@ -202,7 +213,7 @@ class ScheduledPostService {
     const target = await facebookPageService.getPublishTarget(user._id, post.facebookPageId);
     await this._cancelNative(post, target);
 
-    const native = await this._tryNativeSchedule({ caption: nextCaption, imageUrl: post.photocardUrl, target, when: nextWhen });
+    const native = await this._tryNativeSchedule({ caption: nextCaption, imageUrl: post.photocardUrl, extraImageUrls: post.extraImageUrls || [], target, when: nextWhen });
 
     post.generatedCaption = nextCaption;
     post.scheduledAt = nextWhen;
@@ -299,6 +310,7 @@ class ScheduledPostService {
     const result = await facebookService.publishPost({
       caption: post.generatedCaption,
       imageUrl: post.photocardUrl || null,
+      extraImageUrls: post.extraImageUrls || [],
       pageId: target.pageId,
       pageAccessToken: target.pageAccessToken,
       pageName: target.pageName

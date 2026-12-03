@@ -49,6 +49,11 @@ export const postService = {
   },
 
   // Scheduled posts
+  // Upload one extra product photo (data URL) and get back its hosted URL
+  uploadImage: async (image) => {
+    return request('/posts/upload-image', { method: 'POST', body: JSON.stringify({ image }) });
+  },
+
   schedulePost: async (payload) => {
     return request('/posts/schedule', { method: 'POST', body: JSON.stringify(payload) });
   },

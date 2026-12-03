@@ -23,7 +23,7 @@ class PublishService {
    * @param {string} [params.platform]
    * @param {string} [params.pageId] - optional override; must be one of the user's pages
    */
-  async publishForUser(user, { caption, imageUrl = null, platform = 'Facebook', pageId = null }) {
+  async publishForUser(user, { caption, imageUrl = null, extraImageUrls = [], platform = 'Facebook', pageId = null }) {
     if (!user?._id) {
       const error = new Error('Authentication required to publish.');
       error.statusCode = 401;
@@ -37,6 +37,7 @@ class PublishService {
       result = await facebookService.publishPost({
         caption,
         imageUrl,
+        extraImageUrls,
         pageId: target.pageId,
         pageAccessToken: target.pageAccessToken,
         pageName: target.pageName

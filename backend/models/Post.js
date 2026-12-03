@@ -44,6 +44,11 @@ const postSchema = new mongoose.Schema(
       type: String,
       default: ''
     },
+    // Extra product photos posted together with the photocard as one multi-photo post
+    extraImageUrls: {
+      type: [String],
+      default: []
+    },
     facebookPostId: {
       type: String,
       default: ''

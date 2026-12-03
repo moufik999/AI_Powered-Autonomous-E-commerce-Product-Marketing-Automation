@@ -25,8 +25,11 @@ exports.generatePost = asyncHandler(async (req, res) => {
     prompt,
     platform = 'Facebook',
     tone,
+    language,
     pageId = null,
-    previousCaption = ''
+    previousCaption = '',
+    previousStructure = '',
+    mode = ''
   } = req.body;
 
   // Name the post after the user's own Facebook Page (never a hardcoded store)
@@ -50,8 +53,11 @@ exports.generatePost = asyncHandler(async (req, res) => {
     prompt,
     platform,
     tone,
+    language,
     storeName,
-    previousCaption
+    previousCaption,
+    previousStructure,
+    mode
   });
 
   // Record generation draft if database is connected
@@ -80,7 +86,12 @@ exports.generatePost = asyncHandler(async (req, res) => {
         platform: result.platform || 'Facebook'
       }
     ],
-    provider: result.provider
+    provider: result.provider,
+    aiUsed: Boolean(result.aiUsed),
+    language: result.language,
+    tone: result.tone,
+    structure: result.structure,
+    pricingWarnings: result.pricingWarnings || []
   });
 });
 
@@ -131,8 +142,8 @@ exports.generateRAGPost = asyncHandler(async (req, res) => {
 
 // Generate multiple creative variations
 exports.generateVariations = asyncHandler(async (req, res) => {
-  const { prompt, count = 3 } = req.body;
-  const variations = await aiService.generateVariations({ prompt, count });
+  const { count = 3, ...input } = req.body || {};
+  const variations = await aiService.generateVariations({ ...input, count });
 
   return successResponse(res, {
     statusCode: 200,
@@ -143,9 +154,9 @@ exports.generateVariations = asyncHandler(async (req, res) => {
 // Backward-compatible publish endpoint for legacy /api/ai/publish
 // Now publishes to the logged-in user's selected Facebook Page.
 exports.publishToSocialMedia = asyncHandler(async (req, res) => {
-  const { caption, imageUrl = null, platform = 'Facebook', pageId = null } = req.body;
+  const { caption, imageUrl = null, extraImageUrls = [], platform = 'Facebook', pageId = null } = req.body;
 
-  const publishResult = await publishService.publishForUser(req.user, { caption, imageUrl, platform, pageId });
+  const publishResult = await publishService.publishForUser(req.user, { caption, imageUrl, extraImageUrls, platform, pageId });
 
   // Returns identical response shape expected by existing frontend
   return res.status(200).json({

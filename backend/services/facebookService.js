@@ -12,6 +12,9 @@ const logger = require('../utils/logger');
 // Lazy require to avoid a circular import (facebookPageService -> models -> ...)
 const getPageService = () => require('./facebookPageService');
 
+// Facebook allows many photos per post; keep carousels to a sensible size
+const MAX_POST_PHOTOS = 10;
+
 /**
  * Legacy single-page mode (FB_PAGE_ID + FB_PAGE_ACCESS_TOKEN from .env).
  * Disabled by default so every user's posts go to their own selected Page.
@@ -86,7 +89,87 @@ class FacebookService {
    * @param {string} [params.pageId] - Optional custom page ID (defaults to config)
    * @returns {Promise<{success: boolean, postId: string, message: string, platform: string, data: any}>}
    */
-  async publishPost({ caption, imageUrl = null, pageId = null, pageAccessToken = null, pageName = '' }) {
+  /**
+   * Upload one photo to the Page without publishing it, so it can be attached to a multi-photo post.
+   * @returns {Promise<string>} the photo id (media_fbid)
+   */
+  async _uploadUnpublishedPhoto({ pageId, token, proof, image, temporary = false }) {
+    const photosUrl = facebookConfig.getPhotosUrl(pageId);
+    const clean = String(image || '').trim();
+    let res;
+    if (clean.startsWith('data:image')) {
+      const matches = clean.match(/^data:([A-Za-z-+\/]+);base64,(.+)$/);
+      if (!matches) throw new Error('One of the carousel photos could not be read.');
+      const formData = new FormData();
+      formData.append('source', new Blob([Buffer.from(matches[2], 'base64')], { type: matches[1] || 'image/png' }), 'photo.png');
+      formData.append('published', 'false');
+      if (temporary) formData.append('temporary', 'true');
+      formData.append('access_token', token);
+      if (proof) formData.append('appsecret_proof', proof);
+      res = await fetch(photosUrl, { method: 'POST', body: formData });
+    } else {
+      res = await fetch(photosUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          url: clean,
+          published: false,
+          ...(temporary ? { temporary: true } : {}),
+          access_token: token,
+          ...(proof ? { appsecret_proof: proof } : {})
+        })
+      });
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.error || !data.id) {
+      const err = new Error(data.error?.message || `Facebook photo upload failed (Status ${res.status})`);
+      err.fbError = data.error;
+      err.statusCode = res.status;
+      throw err;
+    }
+    return String(data.id);
+  }
+
+  /**
+   * Multi-photo (carousel style) post: upload each photo unpublished, then one feed post with all of them.
+   */
+  async _publishMultiPhoto({ pageId, token, proof, caption, images, scheduledAt = null }) {
+    const isScheduled = Boolean(scheduledAt);
+    const mediaIds = [];
+    for (const image of images) {
+      mediaIds.push(await this._uploadUnpublishedPhoto({ pageId, token, proof, image, temporary: isScheduled }));
+    }
+    const res = await fetch(facebookConfig.getFeedUrl(pageId), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: caption.trim(),
+        attached_media: mediaIds.map((id) => ({ media_fbid: id })),
+        ...(isScheduled
+          ? { published: false, scheduled_publish_time: Math.floor(new Date(scheduledAt).getTime() / 1000) }
+          : {}),
+        access_token: token,
+        ...(proof ? { appsecret_proof: proof } : {})
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.error) {
+      const err = new Error(data.error?.message || `Facebook multi-photo post failed (Status ${res.status})`);
+      err.fbError = data.error;
+      err.statusCode = res.status;
+      throw err;
+    }
+    return data;
+  }
+
+  _collectImages(imageUrl, extraImageUrls) {
+    const list = [imageUrl, ...(Array.isArray(extraImageUrls) ? extraImageUrls : [])]
+      .map((u) => (typeof u === 'string' ? u.trim() : ''))
+      .filter((u) => /^https?:\/\//i.test(u) || u.startsWith('data:image'));
+    return [...new Set(list)].slice(0, MAX_POST_PHOTOS);
+  }
+
+  async publishPost({ caption, imageUrl = null, extraImageUrls = [], pageId = null, pageAccessToken = null, pageName = '' }) {
     const usingUserPage = Boolean(pageAccessToken && pageId);
 
     if (!usingUserPage && (!isGlobalPageFallbackEnabled() || !facebookConfig.isFacebookConfigured())) {
@@ -113,8 +196,23 @@ class FacebookService {
 
     try {
       let response;
+      const images = this._collectImages(imageUrl, extraImageUrls);
 
-      if (imageUrl && typeof imageUrl === 'string') {
+      if (images.length > 1) {
+        logger.info(`Publishing ${images.length}-photo post to Facebook Page: ${targetPageId}`);
+        const data = await this._publishMultiPhoto({
+          pageId: targetPageId,
+          token: effectiveToken.trim(),
+          proof,
+          caption,
+          images
+        });
+        response = { data };
+      } else if (images.length === 1) {
+        imageUrl = images[0];
+      }
+
+      if (!response && imageUrl && typeof imageUrl === 'string') {
         const cleanImageUrl = imageUrl.trim();
         const photosUrl = facebookConfig.getPhotosUrl(targetPageId);
 
@@ -251,9 +349,14 @@ class FacebookService {
    * Only http(s) image URLs or text posts; Facebook accepts 10 minutes to 30 days ahead.
    * @returns {Promise<{objectId: string, postId: string}>}
    */
-  async schedulePostOnFacebook({ caption, imageUrl = null, pageId, pageAccessToken, scheduledAt }) {
+  async schedulePostOnFacebook({ caption, imageUrl = null, extraImageUrls = [], pageId, pageAccessToken, scheduledAt }) {
     const when = Math.floor(new Date(scheduledAt).getTime() / 1000);
     const proof = getPageService().appSecretProof(pageAccessToken);
+    const images = this._collectImages(imageUrl, extraImageUrls);
+    if (images.length > 1) {
+      const data = await this._publishMultiPhoto({ pageId, token: pageAccessToken, proof, caption, images, scheduledAt });
+      return { objectId: String(data.id || ''), postId: String(data.id || '') };
+    }
     const isRemoteImage = typeof imageUrl === 'string' && /^https?:\/\//i.test(imageUrl.trim());
     const endpoint = isRemoteImage ? facebookConfig.getPhotosUrl(pageId) : facebookConfig.getFeedUrl(pageId);
     const body = {

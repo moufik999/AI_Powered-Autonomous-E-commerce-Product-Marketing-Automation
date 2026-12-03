@@ -15,6 +15,7 @@ const User = require('../models/User');
 const { asyncHandler } = require('../middleware/errorMiddleware');
 const { successResponse, errorResponse } = require('../utils/apiResponse');
 const logger = require('../utils/logger');
+const { normalizePricing, formatMoney } = require('../utils/pricing');
 
 /**
  * Branding for the card comes from the Facebook Page the user is posting to
@@ -54,7 +55,9 @@ exports.generatePhotocard = asyncHandler(async (req, res) => {
     forceRegenerateBackground = false,
     layoutStyle = 'auto',
     excludeLayout = null,
-    pageId = null
+    pageId = null,
+    headline = '',
+    features: featureOverrides = null
   } = req.body;
 
   if (!productName || !productName.trim()) {
@@ -76,6 +79,14 @@ exports.generatePhotocard = asyncHandler(async (req, res) => {
     discount: discount.trim()
   });
 
+  // Text the user edited on the card wins over the AI's suggestion
+  const customHeadline = String(headline || '').trim().slice(0, 80);
+  if (customHeadline) analysis.marketingHeadline = customHeadline;
+  if (Array.isArray(featureOverrides)) {
+    const cleanFeatures = featureOverrides.map((f) => String(f || '').trim().slice(0, 60)).filter(Boolean).slice(0, 4);
+    if (cleanFeatures.length) analysis.features = cleanFeatures;
+  }
+
   const detectedCategory = analysis.standardCategory || category || 'General';
 
   // Step 2: Dynamic Template Selection
@@ -92,29 +103,17 @@ exports.generatePhotocard = asyncHandler(async (req, res) => {
     productName: productName.trim()
   });
 
-  // Calculate Offer Price if price and discount exist
-  let calculatedOfferPrice = '';
-  if (price && discount) {
-    const numPrice = parseFloat(String(price).replace(/[^0-9.]/g, ''));
-    const unit = String(price).replace(/[0-9.,]/g, '').trim() || 'BDT';
-    const percentMatch = discount.match(/([0-9]+)\s*%/);
-    if (numPrice && percentMatch) {
-      const pct = parseFloat(percentMatch[1]);
-      calculatedOfferPrice = `${Math.round(numPrice * (1 - pct / 100)).toLocaleString()} ${unit}`;
-    } else if (numPrice) {
-      const fixMatch = discount.match(/([0-9]+)/);
-      if (fixMatch) {
-        const fix = parseFloat(fixMatch[1]);
-        calculatedOfferPrice = `${Math.max(0, numPrice - fix).toLocaleString()} ${unit}`;
-      }
-    }
-  }
+  // Offer price from the same validated maths the caption uses
+  const pricing = normalizePricing(price, discount);
+  const calculatedOfferPrice = pricing.offerPrice !== null ? formatMoney(pricing.offerPrice, 'en') : '';
+  const cardPrice = pricing.price !== null ? formatMoney(pricing.price, 'en') : '';
+  const cardDiscount = pricing.discountType ? String(discount).trim() : '';
 
   // Step 4: Pick a layout style and the Page branding, then composite with Sharp
   const resolvedLayout = sharpCompositorService.resolveLayoutStyle({
     layoutStyle,
     category: detectedCategory,
-    hasDiscount: Boolean(String(discount).trim()),
+    hasDiscount: Boolean(cardDiscount),
     excludeLayout
   });
   const branding = await resolvePageBranding(req.user, pageId);
@@ -127,8 +126,8 @@ exports.generatePhotocard = asyncHandler(async (req, res) => {
       category: detectedCategory,
       marketingHeadline: analysis.marketingHeadline,
       features: analysis.features || [],
-      price: price.trim(),
-      discount: discount.trim(),
+      price: cardPrice,
+      discount: cardDiscount,
       offerPrice: calculatedOfferPrice
     },
     template,

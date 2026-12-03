@@ -8,6 +8,7 @@ router.use(protect);
 
 router.post('/', postController.savePost);
 router.post('/save', postController.savePost);
+router.post('/upload-image', postController.uploadImage);
 router.get('/history', postController.getHistory);
 router.get('/count', postController.getCount);
 router.get('/:postId/sync-insights', postController.syncInsights);

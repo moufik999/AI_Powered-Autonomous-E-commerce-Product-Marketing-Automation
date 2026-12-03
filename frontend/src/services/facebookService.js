@@ -6,10 +6,10 @@ import { request } from './api';
 
 export const facebookService = {
   // Publish post to the logged-in user's selected Facebook Page
-  publishPost: async ({ caption, imageUrl = null, platform = 'Facebook', pageId = null }) => {
+  publishPost: async ({ caption, imageUrl = null, extraImageUrls = [], platform = 'Facebook', pageId = null }) => {
     return request('/facebook/publish', {
       method: 'POST',
-      body: JSON.stringify({ caption, imageUrl, platform, ...(pageId ? { pageId } : {}) })
+      body: JSON.stringify({ caption, imageUrl, platform, ...(extraImageUrls.length ? { extraImageUrls } : {}), ...(pageId ? { pageId } : {}) })
     });
   },
 

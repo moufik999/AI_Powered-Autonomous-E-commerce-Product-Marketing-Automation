@@ -18,9 +18,9 @@ const logger = require('../utils/logger');
 
 // Publish post (text or image) to the logged-in user's selected Facebook Page
 exports.publish = asyncHandler(async (req, res) => {
-  const { caption, imageUrl = null, platform = 'Facebook', pageId = null } = req.body;
+  const { caption, imageUrl = null, extraImageUrls = [], platform = 'Facebook', pageId = null } = req.body;
 
-  const result = await publishService.publishForUser(req.user, { caption, imageUrl, platform, pageId });
+  const result = await publishService.publishForUser(req.user, { caption, imageUrl, extraImageUrls, platform, pageId });
 
   return successResponse(res, {
     statusCode: 200,
