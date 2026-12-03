@@ -61,10 +61,10 @@ export default function DashboardLayout({ userEmail, onSignOut }) {
           aria-label="Open menu"
           className="w-10 h-10 -ml-2 rounded-xl flex items-center justify-center text-gray-800 dark:text-gray-100 hover:bg-black/5 dark:hover:bg-white/10"
         >
-          <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-            <circle cx="10" cy="4" r="1.8" />
-            <circle cx="10" cy="10" r="1.8" />
-            <circle cx="10" cy="16" r="1.8" />
+          <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <line x1="3" y1="6" x2="19" y2="6" />
+            <line x1="3" y1="11" x2="19" y2="11" />
+            <line x1="3" y1="16" x2="19" y2="16" />
           </svg>
         </button>
         <span className="font-black tracking-tight text-gray-900 dark:text-white">OmniMarket AI</span>

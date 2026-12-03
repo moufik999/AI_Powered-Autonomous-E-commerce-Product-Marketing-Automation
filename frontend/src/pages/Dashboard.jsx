@@ -97,34 +97,74 @@ const pctVs = (current = 0, previous = 0) => {
   return Math.round(((current - previous) / previous) * 1000) / 10;
 };
 
-function ChangeBadge({ value, days }) {
-  const up = value > 0;
-  const down = value < 0;
-  const cls = up
+const changeCls = (value) =>
+  value > 0
     ? 'text-emerald-700 dark:text-emerald-400'
-    : down
+    : value < 0
       ? 'text-rose-700 dark:text-rose-400'
       : 'text-gray-500 dark:text-gray-400';
+
+const signed = (value) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value)}%`;
+
+function ChangeBadge({ value, before }) {
   return (
-    <span className="text-[11px] whitespace-nowrap">
-      <span className={`font-bold ${cls}`}>
-        {up ? '+' : down ? '−' : ''}{Math.abs(value)}%
-      </span>
-      <span className="text-gray-500 dark:text-gray-400"> vs last {days}d</span>
+    <span className="text-xs whitespace-nowrap">
+      <span className={`font-bold ${changeCls(value)}`}>{signed(value)}</span>
+      {before !== undefined && <span className="text-gray-500 dark:text-gray-400"> (was {fmt(before)})</span>}
     </span>
   );
 }
 
-function StatTile({ label, value, change, days, hint }) {
+function StatTile({ label, value, change, before, hint }) {
   return (
     <div className={`${card} p-4 min-w-0`}>
-      <div className="text-xs font-semibold text-gray-600 dark:text-gray-400 truncate">{label}</div>
+      <div className="text-sm sm:text-base font-semibold leading-snug text-gray-700 dark:text-gray-300">{label}</div>
       <div className="mt-1 text-2xl sm:text-3xl font-black text-gray-900 dark:text-white tabular-nums">{value}</div>
-      <div className="mt-1 flex items-center gap-1.5 min-h-[16px]">
-        {change !== undefined && <ChangeBadge value={change} days={days} />}
-        {hint && <span className="text-[11px] text-gray-500 dark:text-gray-400 truncate">{hint}</span>}
+      <div className="mt-1 flex items-center gap-1.5 min-h-[18px]">
+        {change !== undefined && <ChangeBadge value={change} before={before} />}
+        {hint && <span className="text-xs text-gray-500 dark:text-gray-400 truncate">{hint}</span>}
       </div>
     </div>
+  );
+}
+
+const REPORT_ROWS = [
+  { key: 'posts', label: 'Posts published' },
+  { key: 'reactions', label: 'Reactions' },
+  { key: 'comments', label: 'Comments' },
+  { key: 'shares', label: 'Shares' },
+  { key: 'avgEngagement', label: 'Engagement per post' }
+];
+
+/** Plain-language comparison of this period with the one before it. */
+function PeriodReport({ totals, previous, days }) {
+  const overall = pctVs(totals.engagement, previous.engagement);
+  const verdict =
+    overall > 0
+      ? `Your Page is doing better: total engagement is up ${Math.abs(overall)}%.`
+      : overall < 0
+        ? `Your Page is doing worse: total engagement is down ${Math.abs(overall)}%.`
+        : 'Total engagement is the same as before.';
+  return (
+    <section className={`${card} p-5`}>
+      <h2 className={sectionTitle}>Last {days} days vs the {days} days before</h2>
+      <p className={`mt-2 text-base font-bold ${changeCls(overall)}`}>{verdict}</p>
+      <div className="mt-4 grid gap-x-8 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
+        {REPORT_ROWS.map((r) => {
+          const now = totals[r.key] || 0;
+          const before = previous[r.key] || 0;
+          const change = pctVs(now, before);
+          return (
+            <div key={r.key} className="flex items-baseline justify-between gap-3 text-sm border-b border-gray-100 dark:border-white/5 py-1.5">
+              <span className="text-gray-700 dark:text-gray-300">{r.label}</span>
+              <span className="tabular-nums text-gray-900 dark:text-white whitespace-nowrap">
+                {fmt(before)} → <b>{fmt(now)}</b> <span className={`font-bold ${changeCls(change)}`}>{signed(change)}</span>
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 
@@ -596,11 +636,11 @@ export default function Dashboard() {
         <>
           {/* KPI tiles */}
           <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
-            <StatTile label="Posts published" value={fmt(t.posts)} change={pctVs(t.posts, prev.posts)} days={days} />
-            <StatTile label="Reactions" value={fmt(t.reactions)} change={pctVs(t.reactions, prev.reactions)} days={days} />
-            <StatTile label="Comments" value={fmt(t.comments)} change={pctVs(t.comments, prev.comments)} days={days} />
-            <StatTile label="Shares" value={fmt(t.shares)} change={pctVs(t.shares, prev.shares)} days={days} />
-            <StatTile label="Avg engagement / post" value={fmt(t.avgEngagement)} change={pctVs(t.avgEngagement, prev.avgEngagement)} days={days} />
+            <StatTile label="Posts" value={fmt(t.posts)} change={pctVs(t.posts, prev.posts)} before={prev.posts || 0} />
+            <StatTile label="Reactions" value={fmt(t.reactions)} change={pctVs(t.reactions, prev.reactions)} before={prev.reactions || 0} />
+            <StatTile label="Comments" value={fmt(t.comments)} change={pctVs(t.comments, prev.comments)} before={prev.comments || 0} />
+            <StatTile label="Shares" value={fmt(t.shares)} change={pctVs(t.shares, prev.shares)} before={prev.shares || 0} />
+            <StatTile label="Avg / post" value={fmt(t.avgEngagement)} change={pctVs(t.avgEngagement, prev.avgEngagement)} before={prev.avgEngagement || 0} />
             <StatTile
               label="Followers"
               value={insights?.followers !== null && insights?.followers !== undefined ? fmt(insights.followers) : '–'}
@@ -611,9 +651,7 @@ export default function Dashboard() {
               }
             />
           </div>
-          <p className="-mt-3 text-[11px] text-gray-500 dark:text-gray-400">
-            Change is compared with the previous {days} days. Engagement = reactions + comments + shares.
-          </p>
+          <PeriodReport totals={t} previous={prev} days={days} />
 
           {!hasPosts && (
             <div className={`${card} p-6 text-center`}>
