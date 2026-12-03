@@ -107,7 +107,8 @@ export default function HamburgerMenu({
   items = DEFAULT_MENU_ITEMS,
   onSignOut,
   onClose,
-  badges = {}
+  badges = {},
+  alerts = {}
 }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -133,6 +134,8 @@ export default function HamburgerMenu({
 
   const renderMenuButton = (item) => {
     const isActive = location.pathname === item.path;
+    // Reminder colour: 'bad' = reconnect now (red), 'warn' = reconnect soon (amber)
+    const alert = alerts[item.id];
 
     return (
       <button
@@ -154,6 +157,12 @@ export default function HamburgerMenu({
           isActive
             ? 'dark:!bg-amber-500/[0.16] dark:!border-amber-400 dark:!text-amber-300 !shadow-[0_0_16px_rgba(251,191,36,0.35)] !border-amber-400/60'
             : '',
+          /* ── reminder colour (overrides default and active) ── */
+          alert === 'bad'
+            ? '!bg-rose-600 !border-rose-600 !text-white dark:!bg-rose-600 dark:!border-rose-500 dark:!text-white !shadow-[0_0_16px_rgba(225,29,72,0.45)]'
+            : alert === 'warn'
+              ? '!bg-amber-100 !border-amber-400 !text-amber-900 dark:!bg-amber-500/25 dark:!border-amber-400 dark:!text-amber-200'
+              : '',
           /* ── sign-out: subtle red tint on hover (dark only) ── */
           item.isSignout
             ? 'dark:hover:!bg-red-500/[0.15] dark:hover:!border-red-500 dark:hover:!text-red-400'
