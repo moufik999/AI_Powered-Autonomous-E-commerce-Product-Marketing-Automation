@@ -22,6 +22,7 @@ const app = require('./app');
 const connectDB = require('./config/db');
 const productService = require('./services/productService');
 const templateService = require('./services/templateService');
+const scheduledPostService = require('./services/scheduledPostService');
 const logger = require('./utils/logger');
 
 const PORT = process.env.PORT || 5000;
@@ -48,9 +49,30 @@ const startServer = async () => {
       logger.info(`==================================================`);
     });
 
+    // Scheduled-post worker: checks the database every minute and publishes due posts.
+    // (On Vercel this file doesn't run; the /api/cron/publish-scheduled endpoint is used instead.)
+    let schedulerTimer = null;
+    if (String(process.env.ENABLE_LOCAL_SCHEDULER || 'true').toLowerCase() !== 'false') {
+      const intervalMs = Math.max(15000, Number(process.env.SCHEDULER_INTERVAL_MS) || 60000);
+      let running = false;
+      schedulerTimer = setInterval(async () => {
+        if (running) return;
+        running = true;
+        try {
+          await scheduledPostService.processDuePosts({ limit: 20 });
+        } catch (err) {
+          logger.warn(`[Scheduler] Worker tick failed: ${err.message}`);
+        } finally {
+          running = false;
+        }
+      }, intervalMs);
+      logger.info(`🗓️ Scheduled-post worker running every ${Math.round(intervalMs / 1000)}s`);
+    }
+
     // Graceful Shutdown Handlers
     const shutdown = (signal) => {
       logger.info(`${signal} received. Initiating graceful shutdown...`);
+      if (schedulerTimer) clearInterval(schedulerTimer);
       server.close(() => {
         logger.info('HTTP server closed.');
         process.exit(0);

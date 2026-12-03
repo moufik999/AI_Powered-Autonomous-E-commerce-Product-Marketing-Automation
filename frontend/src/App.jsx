@@ -16,6 +16,7 @@ import Dashboard from './pages/Dashboard';
 import RAGPostGenerator from './components/RAGPostGenerator';
 import PhotocardGalleryView from './components/PhotocardGalleryView';
 import SavedPostsView from './components/SavedPostsView';
+import ScheduledPostsView from './components/ScheduledPostsView';
 import MyProfileView from './components/MyProfileView';
 
 function AuthenticatedRoutes() {
@@ -92,6 +93,7 @@ function AppRoutes() {
         <Route path="/generate" element={<RAGPostGenerator />} />
         <Route path="/photocards" element={<PhotocardGalleryView />} />
         <Route path="/history" element={<SavedPostsView />} />
+        <Route path="/scheduled" element={<ScheduledPostsView />} />
         <Route path="/profile" element={<MyProfileView />} />
       </Route>
 

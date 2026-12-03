@@ -48,6 +48,23 @@ export const postService = {
     });
   },
 
+  // Scheduled posts
+  schedulePost: async (payload) => {
+    return request('/posts/schedule', { method: 'POST', body: JSON.stringify(payload) });
+  },
+
+  getScheduled: async () => {
+    return request(`/posts/scheduled?_t=${Date.now()}`, { method: 'GET', cache: 'no-store' });
+  },
+
+  updateScheduled: async (id, { caption, scheduledAt }) => {
+    return request(`/posts/scheduled/${id}`, { method: 'PUT', body: JSON.stringify({ caption, scheduledAt }) });
+  },
+
+  cancelScheduled: async (id) => {
+    return request(`/posts/scheduled/${id}`, { method: 'DELETE' });
+  },
+
   syncInsights: async (postId) => {
     const timestamp = Date.now();
     return request(`/ai/posts/${postId}/sync-insights?_t=${timestamp}`, {

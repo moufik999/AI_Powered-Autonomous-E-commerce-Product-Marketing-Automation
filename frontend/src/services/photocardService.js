@@ -30,6 +30,11 @@ export const photocardService = {
     });
   },
 
+  // Get the available layout styles (Split-Screen, Editorial, Flash-Sale, ...)
+  getLayouts: async () => {
+    return request('/photocard/layouts', { method: 'GET' });
+  },
+
   // Get photocard generation history
   getHistory: async () => {
     return request('/photocard/history', {

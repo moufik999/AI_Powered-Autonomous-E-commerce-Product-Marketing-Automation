@@ -12,4 +12,10 @@ router.get('/history', postController.getHistory);
 router.get('/count', postController.getCount);
 router.get('/:postId/sync-insights', postController.syncInsights);
 
+// Scheduled posts (Schedule Post / Scheduled Posts tab)
+router.post('/schedule', postController.schedulePost);
+router.get('/scheduled', postController.listScheduled);
+router.put('/scheduled/:id', postController.updateScheduled);
+router.delete('/scheduled/:id', postController.cancelScheduled);
+
 module.exports = router;

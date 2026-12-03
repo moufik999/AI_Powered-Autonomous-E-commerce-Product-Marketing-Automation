@@ -10,6 +10,7 @@ import { postService } from '../services/postService';
 import { useAuth } from '../context/AuthContext';
 import AutoReplyRules from '../components/AutoReplyRules';
 import FacebookPagesPanel from '../components/FacebookPagesPanel';
+import UpcomingScheduledWidget from '../components/UpcomingScheduledWidget';
 
 export default function Dashboard() {
   const navigate = useNavigate();
@@ -135,6 +136,9 @@ export default function Dashboard() {
           </div>
         </div>
       </div>
+
+      {/* Upcoming scheduled posts */}
+      <UpcomingScheduledWidget />
 
       {/* 3. New Meta Graph API Auto-Reply Rules Management Section */}
       <AutoReplyRules />

@@ -98,7 +98,9 @@ class AiService {
   /**
    * Predict category-specific features, emojis, and hashtags
    */
-  _predictCategoryDetails(productName, category, details) {
+  _predictCategoryDetails(productName, category, details, storeName = '') {
+    const fromStore = storeName ? ` from ${storeName}` : '';
+    const storeTag = storeName ? `#${storeName.replace(/[^\w]/g, '')}` : '#ShopLocal';
     const catLower = (category || '').toLowerCase();
     const prodLower = (productName || '').toLowerCase();
     const cleanTag = productName.replace(/[^\w]/g, '');
@@ -114,8 +116,8 @@ class AiService {
           'Zero Harmful Chemicals or Artificial Preservatives',
           'Hygienically Sorted & Packaged for Guaranteed Freshness'
         ],
-        cta: `Order your fresh batch of ${productName} today from Amar bazar and savor the natural goodness! 🛒✨`,
-        hashtags: [`#Fresh${cleanTag}`, `#OrganicFood`, `#FarmFresh`, `#AmarBazar`, `#HealthyLiving`]
+        cta: `Order your fresh batch of ${productName} today${fromStore} and savor the natural goodness! 🛒✨`,
+        hashtags: [`#Fresh${cleanTag}`, `#OrganicFood`, `#FarmFresh`, storeTag, `#HealthyLiving`]
       };
     }
 
@@ -130,8 +132,8 @@ class AiService {
           'Fast, Reliable & Long-Lasting Battery Efficiency',
           'Seamless Compatibility & Crystal Clear Audio/Display'
         ],
-        cta: `Upgrade your setup now! Tap to order ${productName} from Amar bazar before stock runs out! 🚀`,
-        hashtags: [`#${cleanTag}`, `#TechTrends`, `#Electronics`, `#AmarBazar`, `#SmartGadgets`]
+        cta: `Upgrade your setup now! Tap to order ${productName}${fromStore} before stock runs out! 🚀`,
+        hashtags: [`#${cleanTag}`, `#TechTrends`, `#Electronics`, storeTag, `#SmartGadgets`]
       };
     }
 
@@ -146,8 +148,8 @@ class AiService {
           'Long-Lasting Color Fastness & Superior Stitching',
           'Versatile Styling – Perfect for Casual & Formal Outings'
         ],
-        cta: `Refresh your wardrobe today! Grab your ${productName} now from Amar bazar! 🛍️`,
-        hashtags: [`#FashionStyle`, `#OOTD`, `#${cleanTag}`, `#AmarBazar`, `#TrendingNow`]
+        cta: `Refresh your wardrobe today! Grab your ${productName} now${fromStore}! 🛍️`,
+        hashtags: [`#FashionStyle`, `#OOTD`, `#${cleanTag}`, storeTag, `#TrendingNow`]
       };
     }
 
@@ -162,8 +164,8 @@ class AiService {
           'Dermatologist Tested for Safe Everyday Use',
           'Leaves Your Skin Feeling Soft, Refreshed & Rejuvenated'
         ],
-        cta: `Give your skin the pampering it deserves! Order ${productName} from Amar bazar today! 💖`,
-        hashtags: [`#SkincareRoutine`, `#BeautyEssentials`, `#GlowUp`, `#AmarBazar`, `#${cleanTag}`]
+        cta: `Give your skin the pampering it deserves! Order ${productName}${fromStore} today! 💖`,
+        hashtags: [`#SkincareRoutine`, `#BeautyEssentials`, `#GlowUp`, storeTag, `#${cleanTag}`]
       };
     }
 
@@ -177,8 +179,8 @@ class AiService {
         'Smart, Functional & Easy to Use',
         'Customer Favorite with Guaranteed Satisfaction'
       ],
-      cta: `Don't miss out! Order your ${productName} from Amar bazar today! 🛒✨`,
-      hashtags: [`#${cleanTag}`, `#BestQuality`, `#AmarBazar`, `#OnlineShopping`, `#TrendingDeals`]
+      cta: `Don't miss out! Order your ${productName}${fromStore} today! 🛒✨`,
+      hashtags: [`#${cleanTag}`, `#BestQuality`, storeTag, `#OnlineShopping`, `#TrendingDeals`]
     };
   }
 
@@ -192,7 +194,7 @@ class AiService {
    * @param {string} [options.details] - Custom prompt/features/instructions (optional)
    * @param {string} [options.prompt] - Fallback prompt if sent as single string
    * @param {string} [options.platform='Facebook'] - Target social platform
-   * @param {string} [options.storeName='Amar bazar'] - Store name
+   * @param {string} [options.storeName] - Name of the user's Facebook Page (optional)
    * @returns {Promise<{success: boolean, caption: string, provider: string}>}
    */
   async generateMarketingPost({
@@ -204,7 +206,7 @@ class AiService {
     prompt = '',
     platform = 'Facebook',
     tone = 'Engaging & High-Converting',
-    storeName = 'Amar bazar'
+    storeName = ''
   }) {
     // Normalize inputs
     const finalProductName = (productName || prompt).trim();
@@ -283,7 +285,7 @@ class AiService {
       : (discount ? `Discount: ${discount} (No base price provided; do not invent a price)` : 'No price or discount provided. STRICT RULE: DO NOT INVENT OR MENTION ANY PRICE.');
 
     const promptText = `You are OmniMarket AI, an expert autonomous e-commerce social media marketing specialist.
-Write a high-converting, viral, and engaging ${platform} promotional post for "${storeName}".
+Write a high-converting, viral, and engaging ${platform} promotional post${storeName ? ` for the Facebook Page "${storeName}"` : ''}.
 
 PRODUCT INPUTS:
 - Product Name: ${productName}
@@ -295,7 +297,7 @@ STRICT GENERATION RULES:
 1. Base the post strictly on the provided Product Name ("${productName}") and Category ("${category}").
 2. PRICING RULE: Only include pricing if explicitly provided above. If price is omitted, NEVER invent or guess a price. If both Price and Discount are provided, calculate and display the deal clearly.
 3. NO HARDCODED OR UNRELATED ITEMS: Do NOT mention smartwatches, leather wallets, or default catalog items unless the product is actually that item.
-4. NO GENERIC BOILERPLATE: Do NOT include generic checklist blocks like "Why Choose Amar bazar?", "100% Authentic & Tested Quality", "Ultra-fast Express Delivery", or "Safe & Cash On Delivery Available".
+4. NO GENERIC BOILERPLATE: Do NOT include generic checklist blocks like "Why Choose Us?", "100% Authentic & Tested Quality", "Ultra-fast Express Delivery", or "Safe & Cash On Delivery Available".
 5. DYNAMIC PREDICTION: Dynamically predict attractive product highlights, benefits, sensory hooks, and 3-5 relevant hashtags specifically tailored to ${productName} in the ${category} category.
 6. Return ONLY the final ready-to-publish post caption without preamble or explanation.`;
 
@@ -332,8 +334,8 @@ STRICT GENERATION RULES:
   /**
    * Dynamic post generator strictly without boilerplate or hardcoded catalog data
    */
-  _generateDynamicPost({ productName, category, price, discount, details, storeName = 'Amar bazar' }) {
-    const predicted = this._predictCategoryDetails(productName, category, details);
+  _generateDynamicPost({ productName, category, price, discount, details, storeName = '' }) {
+    const predicted = this._predictCategoryDetails(productName, category, details, storeName);
     const pricing = this._computePricing(price, discount);
 
     let priceSection = '';
@@ -376,7 +378,7 @@ ${predicted.hashtags.join(' ')}`;
   /**
    * Generate multiple creative variations
    */
-  async generateVariations({ productName, category, price, discount, details, storeName = 'Amar bazar', count = 3 }) {
+  async generateVariations({ productName, category, price, discount, details, storeName = '', count = 3 }) {
     const base = await this.generateMarketingPost({ productName, category, price, discount, details, storeName });
     const pricing = this._computePricing(price, discount);
     const priceText = pricing ? (pricing.hasOffer ? ` Now only ${pricing.offerPrice || pricing.discountText}!` : ` at ${pricing.price}!`) : '';
@@ -390,12 +392,12 @@ ${predicted.hashtags.join(' ')}`;
       {
         id: 2,
         style: 'Urgent & Promotional Flash Deal',
-        caption: `⚡ LIMITED TIME OFFER: ${productName} ⚡\n\nLooking for the best ${category}? Grab yours today${priceText}\n\n💥 Message us or order now from ${storeName} before stock runs out!\n\n#SpecialDeal #${productName.replace(/[^\w]/g, '')} #${storeName.replace(/\s+/g, '')} #ShopNow`
+        caption: `⚡ LIMITED TIME OFFER: ${productName} ⚡\n\nLooking for the best ${category}? Grab yours today${priceText}\n\n💥 Message us or order now${storeName ? ` from ${storeName}` : ''} before stock runs out!\n\n#SpecialDeal #${productName.replace(/[^\w]/g, '')}${storeName ? ` #${storeName.replace(/\s+/g, '')}` : ''} #ShopNow`
       },
       {
         id: 3,
         style: 'Minimalist & Direct',
-        caption: `Upgrade your daily lifestyle with ${productName}. ✨\n\nAuthentic, verified, and delivered right to your doorstep.${priceText ? `\n\n🏷️ ${priceText.trim()}` : ''}\n\n🛒 Order now from ${storeName}!\n\n#MustHave #${category.replace(/[^\w]/g, '')} #${storeName.replace(/\s+/g, '')}`
+        caption: `Upgrade your daily lifestyle with ${productName}. ✨\n\nAuthentic, verified, and delivered right to your doorstep.${priceText ? `\n\n🏷️ ${priceText.trim()}` : ''}\n\n🛒 Order now${storeName ? ` from ${storeName}` : ''}!\n\n#MustHave #${category.replace(/[^\w]/g, '')}${storeName ? ` #${storeName.replace(/\s+/g, '')}` : ''}`
       }
     ];
 

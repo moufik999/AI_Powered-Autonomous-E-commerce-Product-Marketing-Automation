@@ -8,6 +8,7 @@ const aiService = require('../services/aiService');
 const ragService = require('../services/ragService');
 const publishService = require('../services/publishService');
 const MarketingContent = require('../models/MarketingContent');
+const User = require('../models/User');
 const mongoose = require('mongoose');
 const { asyncHandler } = require('../middleware/errorMiddleware');
 const { successResponse } = require('../utils/apiResponse');
@@ -23,8 +24,21 @@ exports.generatePost = asyncHandler(async (req, res) => {
     details,
     prompt,
     platform = 'Facebook',
-    tone
+    tone,
+    pageId = null
   } = req.body;
+
+  // Name the post after the user's own Facebook Page (never a hardcoded store)
+  let storeName = '';
+  if (req.user?._id) {
+    try {
+      const doc = await User.findById(req.user._id).select('facebookPages selectedFacebookPageId').lean();
+      const targetId = pageId ? String(pageId) : doc?.selectedFacebookPageId;
+      storeName = (doc?.facebookPages || []).find((p) => p.pageId === targetId)?.name || '';
+    } catch (err) {
+      logger.debug(`Store name lookup skipped: ${err.message}`);
+    }
+  }
 
   const result = await aiService.generateMarketingPost({
     productName,
@@ -34,7 +48,8 @@ exports.generatePost = asyncHandler(async (req, res) => {
     details,
     prompt,
     platform,
-    tone
+    tone,
+    storeName
   });
 
   // Record generation draft if database is connected

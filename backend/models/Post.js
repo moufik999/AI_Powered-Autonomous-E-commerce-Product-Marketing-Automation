@@ -72,6 +72,46 @@ const postSchema = new mongoose.Schema(
       type: Number,
       default: 0
     },
+    // Publishing lifecycle. Older records have no status (treated as drafts/published by facebookPostId).
+    status: {
+      type: String,
+      enum: ['draft', 'scheduled', 'publishing', 'published', 'failed', 'cancelled'],
+      default: 'draft',
+      index: true
+    },
+    scheduledAt: {
+      type: Date,
+      default: null,
+      index: true
+    },
+    publishedAt: {
+      type: Date,
+      default: null
+    },
+    // 'facebook' = handed to Facebook's own scheduler (scheduled_publish_time);
+    // 'server'   = published by our cron/worker when scheduledAt is reached
+    scheduleMode: {
+      type: String,
+      enum: ['server', 'facebook', ''],
+      default: ''
+    },
+    // Facebook object id of a natively scheduled (unpublished) post, used to edit/cancel it
+    facebookScheduledObjectId: {
+      type: String,
+      default: ''
+    },
+    facebookPageName: {
+      type: String,
+      default: ''
+    },
+    publishAttempts: {
+      type: Number,
+      default: 0
+    },
+    publishError: {
+      type: String,
+      default: ''
+    },
     metadata: {
       type: mongoose.Schema.Types.Mixed,
       default: {}
@@ -83,5 +123,6 @@ const postSchema = new mongoose.Schema(
 );
 
 postSchema.index({ userEmail: 1, createdAt: -1 });
+postSchema.index({ status: 1, scheduledAt: 1 });
 
 module.exports = mongoose.model('Post', postSchema);

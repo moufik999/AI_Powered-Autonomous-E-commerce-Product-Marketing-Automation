@@ -20,6 +20,9 @@ router.post('/regenerate-background', photocardController.regenerateBackground);
 // Get Templates (All or by category ?category=Gaming)
 router.get('/templates', photocardController.getTemplates);
 
+// Get the photocard layout styles (Split-Screen, Editorial, Flash-Sale, ...)
+router.get('/layouts', photocardController.getLayouts);
+
 // Get Photocard Generation History
 router.get('/history', photocardController.getHistory);
 
