@@ -11,5 +11,14 @@ export function reconnectLevel(health) {
   if (!tok) return null;
   if (!tok.valid || (health.pages || []).some((p) => !p.valid)) return 'bad';
   if (tok.daysLeft !== null && tok.daysLeft !== undefined && tok.daysLeft <= RECONNECT_WARN_DAYS) return 'warn';
+  // Meta also stops data access 90 days after the last login
+  const dataLeft = dataAccessDaysLeft(tok);
+  if (dataLeft !== null && dataLeft <= 0) return 'bad';
+  if (dataLeft !== null && dataLeft <= RECONNECT_WARN_DAYS) return 'warn';
   return null;
+}
+
+export function dataAccessDaysLeft(tok) {
+  if (!tok?.dataAccessExpiresAt) return null;
+  return Math.max(0, Math.ceil((new Date(tok.dataAccessExpiresAt).getTime() - Date.now()) / 86400000));
 }

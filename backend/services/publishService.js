@@ -7,6 +7,7 @@
 const mongoose = require('mongoose');
 const facebookService = require('./facebookService');
 const facebookPageService = require('./facebookPageService');
+const connectionHealthService = require('./connectionHealthService');
 const MarketingContent = require('../models/MarketingContent');
 const Post = require('../models/Post');
 const logger = require('../utils/logger');
@@ -29,15 +30,26 @@ class PublishService {
       throw error;
     }
 
-    const target = await facebookPageService.getPublishTarget(user._id, pageId);
-
-    const result = await facebookService.publishPost({
-      caption,
-      imageUrl,
-      pageId: target.pageId,
-      pageAccessToken: target.pageAccessToken,
-      pageName: target.pageName
-    });
+    let target = null;
+    let result;
+    try {
+      target = await facebookPageService.getPublishTarget(user._id, pageId);
+      result = await facebookService.publishPost({
+        caption,
+        imageUrl,
+        pageId: target.pageId,
+        pageAccessToken: target.pageAccessToken,
+        pageName: target.pageName
+      });
+    } catch (err) {
+      await connectionHealthService.recordFailure(user._id, {
+        action: `Publish post "${String(caption || '').trim().slice(0, 40)}"`,
+        pageId: target?.pageId || pageId,
+        pageName: target?.pageName || '',
+        err
+      });
+      throw err;
+    }
 
     if (mongoose.connection.readyState === 1 && result.postId) {
       await this.recordPublication(user, { caption, imageUrl, platform, result, target }).catch((err) =>

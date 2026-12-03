@@ -9,11 +9,12 @@
 import React, { useEffect, useState } from 'react';
 import { facebookService } from '../services/facebookService';
 import { startFacebookOAuth } from '../hooks/useOAuthFlow';
+import { RECONNECT_WARN_DAYS, dataAccessDaysLeft } from '../utils/connectionHealth';
 
 const card = 'rounded-2xl bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 shadow-sm';
 const sectionTitle = 'text-sm font-bold uppercase tracking-wide text-gray-800 dark:text-slate-200';
 
-const WARN_DAYS = 7;
+const WARN_DAYS = RECONNECT_WARN_DAYS;
 const WARN_USAGE = 80;
 
 const PERMISSION_INFO = {
@@ -122,12 +123,22 @@ export default function ConnectionHealth() {
   const limitPct = Math.max(appPct, pagePctMax);
   const brokenPages = (data?.pages || []).filter((p) => !p.valid);
 
+  const dataLeft = dataAccessDaysLeft(tok);
   let banner = null;
-  if (tok && !tok.valid) {
+  if (data && data.connected === false) {
+    banner = {
+      kind: 'warn',
+      title: 'Facebook is not connected',
+      text: 'Connect Facebook to publish, schedule posts and use auto reply.',
+      button: 'Connect Facebook'
+    };
+  } else if (tok && !tok.valid) {
     banner = {
       kind: 'bad',
-      title: 'Facebook connection has stopped working',
-      text: `${tok.invalidReason || 'Your Facebook login was cancelled or has expired.'} Posting, scheduling and auto reply are paused until you reconnect.`
+      title: 'Facebook login has stopped working',
+      text: brokenPages.length
+        ? `${tok.invalidReason || 'Your Facebook login was cancelled or has expired.'} Posting, scheduling and auto reply are paused until you reconnect.`
+        : `${tok.invalidReason || 'Your Facebook login was cancelled or has expired.'} Your Pages can still post for now, but loading Pages and reports need a fresh login.`
     };
   } else if (brokenPages.length) {
     banner = {
@@ -139,7 +150,13 @@ export default function ConnectionHealth() {
     banner = {
       kind: 'warn',
       title: `Reconnect Facebook within ${daysLeft} day${daysLeft === 1 ? '' : 's'}`,
-      text: `Your Facebook login ends on ${fmtDate(tok.expiresAt)}. After that, scheduled posts will fail. Reconnecting takes under a minute and gives you another 60 days.`
+      text: `Your Facebook login ends on ${fmtDate(tok.expiresAt)}. Reconnecting takes under a minute and gives you another 60 days.`
+    };
+  } else if (dataLeft !== null && dataLeft <= WARN_DAYS) {
+    banner = {
+      kind: dataLeft <= 0 ? 'bad' : 'warn',
+      title: dataLeft <= 0 ? 'Facebook data access has ended' : `Reconnect Facebook within ${dataLeft} day${dataLeft === 1 ? '' : 's'}`,
+      text: `Facebook stops data access 90 days after your last login (${fmtDate(tok.dataAccessExpiresAt)}). Reconnect to renew it.`
     };
   }
 
@@ -205,11 +222,12 @@ export default function ConnectionHealth() {
                   banner.kind === 'bad' ? 'bg-rose-600 hover:bg-rose-700' : 'bg-amber-600 hover:bg-amber-700'
                 }`}
               >
-                Reconnect now
+                {banner.button || 'Reconnect now'}
               </button>
             </div>
           )}
 
+          {data.connected !== false && (<>
           {/* Summary tiles */}
           <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
             <Stat
@@ -374,6 +392,7 @@ export default function ConnectionHealth() {
               )}
             </section>
           </div>
+          </>)}
         </div>
       )}
     </div>

@@ -533,3 +533,4 @@ class AuthService {
 }
 
 module.exports = new AuthService();
+module.exports.getFacebookScopes = getFacebookScopes;

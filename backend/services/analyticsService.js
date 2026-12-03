@@ -280,6 +280,7 @@ class AnalyticsService {
       unfollows: 'page_daily_unfollows_unique'
     };
 
+    let permissionErr = null;
     await Promise.all(
       Object.entries(metrics).map(async ([key, metric]) => {
         try {
@@ -292,12 +293,25 @@ class AnalyticsService {
           result.series[key] = series;
           result.totals[key] = series.reduce((sum, v) => sum + v.value, 0);
         } catch (err) {
-          if (isPermissionError(err)) result.needsPermission = true;
+          if (isPermissionError(err)) {
+            result.needsPermission = true;
+            permissionErr = permissionErr || err;
+          }
           result.unavailable.push({ metric, reason: graphErrorMessage(err) });
           logger.debug(`[Analytics] ${metric} unavailable: ${graphErrorMessage(err)}`);
         }
       })
     );
+
+    if (permissionErr) {
+      const fbError = permissionErr.response?.data?.error || { message: permissionErr.message };
+      await require('./connectionHealthService').recordFailure(user._id, {
+        action: 'Read Page views and follows for reports',
+        pageId: target.pageId,
+        pageName: result.pageName,
+        err: { fbError, message: fbError.message }
+      });
+    }
 
     if (result.totals.newFollows !== undefined || result.totals.unfollows !== undefined) {
       result.totals.netFollows = (result.totals.newFollows || 0) - (result.totals.unfollows || 0);

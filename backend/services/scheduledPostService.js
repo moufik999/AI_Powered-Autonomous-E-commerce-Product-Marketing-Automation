@@ -24,6 +24,7 @@ const User = require('../models/User');
 const MarketingContent = require('../models/MarketingContent');
 const facebookService = require('./facebookService');
 const facebookPageService = require('./facebookPageService');
+const connectionHealthService = require('./connectionHealthService');
 const logger = require('../utils/logger');
 
 const MIN_LEAD_MS = 60 * 1000; // must be at least 1 minute in the future
@@ -273,6 +274,12 @@ class ScheduledPostService {
         post.status = giveUp ? 'failed' : 'scheduled';
         post.publishError = logger.mask(err.message || 'Publishing failed');
         await post.save();
+        await connectionHealthService.recordFailure(post.userId, {
+          action: `Scheduled post "${String(post.generatedCaption || '').trim().slice(0, 40)}"${giveUp ? '' : ' (will retry)'}`,
+          pageId: post.facebookPageId,
+          pageName: post.facebookPageName || '',
+          err
+        });
         logger.warn(`[Scheduler] Post ${post._id} ${giveUp ? 'failed' : 'will retry'}: ${post.publishError}`);
         summary[giveUp ? 'failed' : 'retrying'] += 1;
         // A retry stays due; stop this run so it is retried on the next tick, not in a tight loop
