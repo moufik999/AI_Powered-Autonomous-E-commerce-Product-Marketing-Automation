@@ -56,12 +56,6 @@ export const DEFAULT_MENU_ITEMS = [
     icon: '📊'
   },
   {
-    id: 'analytics',
-    label: 'Analytics',
-    path: '/analytics',
-    icon: '📈'
-  },
-  {
     id: 'generate',
     label: 'AI Post Generator',
     path: '/generate',

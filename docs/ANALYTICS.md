@@ -1,6 +1,6 @@
 # Analytics dashboard
 
-Menu → **Analytics** (`/analytics`). Everything is scoped to the logged-in user; pick one Page or "All Pages", and a 7 / 30 / 90 day range.
+Menu → **Dashboard** (`/dashboard`; `/analytics` redirects there). Analytics is merged into the Dashboard home page, below the Facebook Pages panel. Everything is scoped to the logged-in user; pick one Page or "All Pages", and a 7 / 30 / 90 day range.
 
 | Section | Source |
 |---|---|

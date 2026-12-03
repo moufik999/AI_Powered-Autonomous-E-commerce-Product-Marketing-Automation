@@ -1,38 +1,102 @@
 /**
- * OmniMarket AI - Dashboard Page
- * Home screen: reconnect warning, Facebook Page picker, last-7-days performance
- * summary (links to Analytics), recent posts, and upcoming scheduled posts.
+ * OmniMarket AI - Dashboard (home + analytics in one page)
+ * Welcome header, Facebook reconnect warning + Page picker, then per-user
+ * (and per-Page) performance of published Facebook posts:
+ * KPI tiles with period-over-period change, daily engagement, Page insights
+ * (followers, views, follows), best posting time heatmap, top posts,
+ * status + category breakdowns, and upcoming scheduled posts.
+ * Charts are plain SVG (no chart library).
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
-import { postService } from '../services/postService';
 import { analyticsService } from '../services/analyticsService';
 import { facebookService } from '../services/facebookService';
+import { facebookPostUrl } from '../utils/facebookLinks';
 import { useAuth } from '../context/AuthContext';
 import { startFacebookOAuth } from '../hooks/useOAuthFlow';
-import { facebookPostUrl } from '../utils/facebookLinks';
 import FacebookPagesPanel from '../components/FacebookPagesPanel';
 import UpcomingScheduledWidget from '../components/UpcomingScheduledWidget';
 
-const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const SPARK = { light: '#257de0', dark: '#338ced' };
+const RANGES = [7, 30, 90];
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-const card = 'rounded-3xl bg-white shadow-sm border border-gray-200 dark:bg-white/5 dark:backdrop-blur-md dark:border-white/10';
+// Validated categorical slots 1-3 + one sequential hue, stepped per theme
+const PALETTE = {
+  light: {
+    reactions: '#257de0',
+    comments: '#f47230',
+    shares: '#00b894',
+    seqLow: '#e8f1fc',
+    seqHigh: '#1a5fb0',
+    grid: '#e5e7eb',
+    axis: '#6b7280',
+    empty: '#f3f4f6',
+    surface: '#ffffff'
+  },
+  dark: {
+    reactions: '#338ced',
+    comments: '#e76624',
+    shares: '#00a888',
+    seqLow: '#1c2a3d',
+    seqHigh: '#5fa8f5',
+    grid: 'rgba(255,255,255,0.08)',
+    axis: '#9ca3af',
+    empty: 'rgba(255,255,255,0.04)',
+    surface: '#18181b'
+  }
+};
+
+const SERIES = [
+  { key: 'reactions', label: 'Reactions' },
+  { key: 'comments', label: 'Comments' },
+  { key: 'shares', label: 'Shares' }
+];
 
 const fmt = (n) => {
-  if (n === null || n === undefined) return '–';
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 10_000) return `${(n / 1000).toFixed(1)}K`;
+  if (n === null || n === undefined || Number.isNaN(n)) return '–';
+  if (Math.abs(n) >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (Math.abs(n) >= 10_000) return `${(n / 1000).toFixed(1)}K`;
   return Number(n).toLocaleString();
 };
 
-const fmtHour = (h) => `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? 'AM' : 'PM'}`;
+const fmtHour = (h) => {
+  const suffix = h < 12 ? 'AM' : 'PM';
+  const hr = h % 12 === 0 ? 12 : h % 12;
+  return `${hr} ${suffix}`;
+};
 
-const isPublished = (p) => p.status === 'published' || (!!p.facebookPostId && p.status !== 'scheduled');
+const fmtDay = (iso, opts = { month: 'short', day: 'numeric' }) =>
+  new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, opts);
 
-function Change({ value }) {
-  if (value === null || value === undefined || value === 0) return null;
+const mix = (a, b, t) => {
+  const pa = a.match(/\w\w/g).map((x) => parseInt(x, 16));
+  const pb = b.match(/\w\w/g).map((x) => parseInt(x, 16));
+  return `#${pa.map((v, i) => Math.round(v + (pb[i] - v) * t).toString(16).padStart(2, '0')).join('')}`;
+};
+
+const niceMax = (v) => {
+  if (v <= 0) return 4;
+  const pow = 10 ** Math.floor(Math.log10(v));
+  const n = v / pow;
+  const step = n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10;
+  return step * pow;
+};
+
+const card = 'rounded-2xl bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 shadow-sm';
+const sectionTitle = 'text-sm font-bold uppercase tracking-wide text-gray-800 dark:text-slate-200';
+
+// ---------------------------------------------------------------------------
+// Small building blocks
+// ---------------------------------------------------------------------------
+
+function ChangeBadge({ value }) {
+  if (value === null) {
+    return <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400">new</span>;
+  }
+  if (!value) {
+    return <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400">no change</span>;
+  }
   const up = value > 0;
   return (
     <span className={`text-[11px] font-bold ${up ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
@@ -41,81 +105,324 @@ function Change({ value }) {
   );
 }
 
-function MiniStat({ label, value, change }) {
+function StatTile({ label, value, change, hint }) {
   return (
-    <div className="min-w-0">
+    <div className={`${card} p-4 min-w-0`}>
       <div className="text-xs font-semibold text-gray-600 dark:text-gray-400 truncate">{label}</div>
-      <div className="mt-0.5 flex items-baseline gap-2">
-        <span className="text-2xl font-black text-gray-900 dark:text-white tabular-nums">{value}</span>
-        <Change value={change} />
+      <div className="mt-1 text-2xl sm:text-3xl font-black text-gray-900 dark:text-white tabular-nums">{value}</div>
+      <div className="mt-1 flex items-center gap-1.5 min-h-[16px]">
+        {change !== undefined && <ChangeBadge value={change} />}
+        {hint && <span className="text-[11px] text-gray-500 dark:text-gray-400 truncate">{hint}</span>}
       </div>
     </div>
   );
 }
 
-/** Daily engagement sparkline (single series, no axes). */
-function Sparkline({ daily, color }) {
-  const values = daily.map((d) => d.reactions + d.comments + d.shares);
-  const max = Math.max(...values, 1);
-  const W = 280;
-  const H = 64;
-  const x = (i) => (values.length === 1 ? W / 2 : (i / (values.length - 1)) * (W - 8) + 4);
-  const y = (v) => H - 6 - (v / max) * (H - 14);
-  const line = values.map((v, i) => `${i ? 'L' : 'M'}${x(i)},${y(v)}`).join(' ');
+function Legend({ colors }) {
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-16" role="img" aria-label="Engagement in the last 7 days">
-      <path d={`${line} L${x(values.length - 1)},${H} L${x(0)},${H} Z`} fill={color} opacity="0.12" />
-      <path d={line} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-      <circle cx={x(values.length - 1)} cy={y(values[values.length - 1])} r="4" fill={color} />
-    </svg>
+    <div className="flex flex-wrap gap-4 text-xs text-gray-700 dark:text-gray-300">
+      {SERIES.map((s) => (
+        <span key={s.key} className="inline-flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-sm" style={{ background: colors[s.key] }} />
+          {s.label}
+        </span>
+      ))}
+    </div>
   );
 }
+
+function Tooltip({ x, y, children }) {
+  return (
+    <div
+      className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full rounded-lg bg-gray-900 text-white dark:bg-white dark:text-gray-900 px-3 py-2 text-xs shadow-lg whitespace-nowrap"
+      style={{ left: x, top: y - 8 }}
+    >
+      {children}
+    </div>
+  );
+}
+
+function EmptyNote({ children }) {
+  return <div className="py-10 text-center text-sm text-gray-500 dark:text-gray-400">{children}</div>;
+}
+
+// ---------------------------------------------------------------------------
+// Charts
+// ---------------------------------------------------------------------------
+
+/** Stacked daily engagement bars (reactions / comments / shares). */
+function EngagementChart({ daily, colors }) {
+  const [hover, setHover] = useState(null);
+  const W = 760;
+  const H = 240;
+  const pad = { l: 36, r: 8, t: 10, b: 26 };
+  const plotW = W - pad.l - pad.r;
+  const plotH = H - pad.t - pad.b;
+  const totals = daily.map((d) => d.reactions + d.comments + d.shares);
+  const max = niceMax(Math.max(...totals, 0));
+  const slot = plotW / Math.max(daily.length, 1);
+  const barW = Math.max(2, Math.min(28, slot - 2));
+  const y = (v) => pad.t + plotH - (v / max) * plotH;
+  const labelEvery = Math.ceil(daily.length / 8);
+  const ticks = [0, max / 2, max];
+
+  return (
+    <div className="overflow-x-auto">
+    <div className="relative min-w-[560px]" onMouseLeave={() => setHover(null)}>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" role="img" aria-label="Daily engagement chart">
+        {ticks.map((t) => (
+          <g key={t}>
+            <line x1={pad.l} x2={W - pad.r} y1={y(t)} y2={y(t)} stroke={colors.grid} strokeWidth="1" />
+            <text x={pad.l - 6} y={y(t) + 4} textAnchor="end" fontSize="10" fill={colors.axis}>{fmt(t)}</text>
+          </g>
+        ))}
+        {daily.map((d, i) => {
+          const cx = pad.l + slot * i + slot / 2;
+          let acc = 0;
+          const segs = SERIES.map((s) => {
+            const v = d[s.key];
+            const seg = { key: s.key, v, y0: acc, y1: acc + v };
+            acc += v;
+            return seg;
+          }).filter((s) => s.v > 0);
+          return (
+            <g key={d.date}>
+              {segs.map((s, si) => {
+                const top = y(s.y1);
+                // 2px surface gap between stacked segments
+                const h = Math.max(0, y(s.y0) - top - (si > 0 ? 2 : 0));
+                const isTop = si === segs.length - 1;
+                return (
+                  <rect
+                    key={s.key}
+                    x={cx - barW / 2}
+                    y={top}
+                    width={barW}
+                    height={h}
+                    rx={isTop ? Math.min(4, barW / 2) : 0}
+                    fill={colors[s.key]}
+                    opacity={hover === null || hover === i ? 1 : 0.45}
+                  />
+                );
+              })}
+              {i % labelEvery === 0 && (
+                <text x={cx} y={H - 8} textAnchor="middle" fontSize="10" fill={colors.axis}>{fmtDay(d.date)}</text>
+              )}
+              {/* Hit target: full column, larger than the bar */}
+              <rect
+                x={pad.l + slot * i}
+                y={pad.t}
+                width={slot}
+                height={plotH}
+                fill="transparent"
+                onMouseEnter={() => setHover(i)}
+                onFocus={() => setHover(i)}
+                tabIndex={-1}
+              />
+            </g>
+          );
+        })}
+      </svg>
+      {hover !== null && daily[hover] && (
+        <Tooltip x={`${((pad.l + slot * hover + slot / 2) / W) * 100}%`} y={0}>
+          <div className="font-bold mb-1">{fmtDay(daily[hover].date, { weekday: 'short', month: 'short', day: 'numeric' })}</div>
+          {SERIES.map((s) => (
+            <div key={s.key} className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-sm" style={{ background: colors[s.key] }} />
+              <span className="flex-1">{s.label}</span>
+              <span className="font-semibold tabular-nums">{fmt(daily[hover][s.key])}</span>
+            </div>
+          ))}
+          <div className="mt-1 opacity-75">{daily[hover].posts} post{daily[hover].posts === 1 ? '' : 's'} published</div>
+        </Tooltip>
+      )}
+    </div>
+    </div>
+  );
+}
+
+/** Single-series line with area + crosshair tooltip. */
+function TrendLine({ series, color, gridColor, axisColor, label }) {
+  const [hover, setHover] = useState(null);
+  if (!series || !series.length) return <EmptyNote>No data for this period.</EmptyNote>;
+  const W = 360;
+  const H = 120;
+  const pad = { l: 4, r: 4, t: 8, b: 18 };
+  const plotW = W - pad.l - pad.r;
+  const plotH = H - pad.t - pad.b;
+  const max = niceMax(Math.max(...series.map((s) => s.value), 0));
+  const x = (i) => pad.l + (series.length === 1 ? plotW / 2 : (i / (series.length - 1)) * plotW);
+  const y = (v) => pad.t + plotH - (v / max) * plotH;
+  const line = series.map((s, i) => `${i ? 'L' : 'M'}${x(i)},${y(s.value)}`).join(' ');
+  const area = `${line} L${x(series.length - 1)},${pad.t + plotH} L${x(0)},${pad.t + plotH} Z`;
+
+  const onMove = (e) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const px = ((e.clientX - rect.left) / rect.width) * W;
+    const i = Math.round(((px - pad.l) / plotW) * (series.length - 1));
+    setHover(Math.max(0, Math.min(series.length - 1, i)));
+  };
+
+  return (
+    <div className="relative">
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        className="w-full h-auto"
+        role="img"
+        aria-label={label}
+        onMouseMove={onMove}
+        onMouseLeave={() => setHover(null)}
+      >
+        <line x1={pad.l} x2={W - pad.r} y1={pad.t + plotH} y2={pad.t + plotH} stroke={gridColor} />
+        <path d={area} fill={color} opacity="0.12" />
+        <path d={line} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+        <text x={pad.l} y={H - 4} fontSize="10" fill={axisColor}>{fmtDay(series[0].date)}</text>
+        <text x={W - pad.r} y={H - 4} fontSize="10" fill={axisColor} textAnchor="end">{fmtDay(series[series.length - 1].date)}</text>
+        {hover !== null && (
+          <g>
+            <line x1={x(hover)} x2={x(hover)} y1={pad.t} y2={pad.t + plotH} stroke={axisColor} strokeDasharray="3 3" />
+            <circle cx={x(hover)} cy={y(series[hover].value)} r="4" fill={color} stroke="currentColor" strokeWidth="0" />
+          </g>
+        )}
+      </svg>
+      {hover !== null && (
+        <Tooltip x={`${(x(hover) / W) * 100}%`} y={0}>
+          <span className="font-bold">{fmt(series[hover].value)}</span>
+          <span className="opacity-75"> · {fmtDay(series[hover].date)}</span>
+        </Tooltip>
+      )}
+    </div>
+  );
+}
+
+/** Weekday x hour heatmap of average engagement per post. */
+function BestTimeHeatmap({ heatmap, colors }) {
+  const [hover, setHover] = useState(null);
+  const lookup = useMemo(() => {
+    const m = new Map();
+    heatmap.forEach((c) => m.set(`${c.day}-${c.hour}`, c));
+    return m;
+  }, [heatmap]);
+  const max = Math.max(...heatmap.map((c) => c.avgEngagement), 0);
+
+  return (
+    <div className="relative overflow-x-auto">
+      <div className="min-w-[560px]">
+        <div className="grid gap-[2px]" style={{ gridTemplateColumns: '36px repeat(24, minmax(0, 1fr))' }}>
+          <div />
+          {Array.from({ length: 24 }, (_, h) => (
+            <div key={h} className="text-[9px] text-center text-gray-500 dark:text-gray-400">
+              {h % 3 === 0 ? fmtHour(h).replace(' ', '') : ''}
+            </div>
+          ))}
+          {DAYS.map((dayName, d) => (
+            <React.Fragment key={dayName}>
+              <div className="text-[11px] text-gray-600 dark:text-gray-400 flex items-center">{dayName}</div>
+              {Array.from({ length: 24 }, (_, h) => {
+                const c = lookup.get(`${d}-${h}`);
+                const t = c && max ? c.avgEngagement / max : 0;
+                const bg = c ? mix(colors.seqLow, colors.seqHigh, 0.15 + t * 0.85) : colors.empty;
+                const active = hover && hover.day === d && hover.hour === h;
+                return (
+                  <div
+                    key={h}
+                    className={`h-6 rounded-[3px] ${active ? 'ring-2 ring-gray-900 dark:ring-white' : ''}`}
+                    style={{ background: bg }}
+                    onMouseEnter={() => setHover({ day: d, hour: h, cell: c })}
+                    onMouseLeave={() => setHover(null)}
+                    aria-label={c ? `${dayName} ${fmtHour(h)}: ${c.avgEngagement} avg engagement over ${c.posts} posts` : undefined}
+                  />
+                );
+              })}
+            </React.Fragment>
+          ))}
+        </div>
+        <div className="mt-3 flex items-center gap-2 text-[11px] text-gray-600 dark:text-gray-400">
+          <span>Less</span>
+          <span
+            className="h-2 w-28 rounded-full"
+            style={{ background: `linear-gradient(90deg, ${mix(colors.seqLow, colors.seqHigh, 0.15)}, ${colors.seqHigh})` }}
+          />
+          <span>More engagement per post</span>
+        </div>
+      </div>
+      {hover && (
+        <div className="mt-2 text-xs text-gray-700 dark:text-gray-300">
+          <span className="font-bold">{DAYS[hover.day]} {fmtHour(hover.hour)}</span>
+          {hover.cell
+            ? ` · ${hover.cell.avgEngagement} avg engagement · ${hover.cell.posts} post${hover.cell.posts === 1 ? '' : 's'}`
+            : ' · no posts at this time yet'}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Horizontal bars for a ranked list (single hue). */
+function HBarList({ rows, color, valueKey, labelKey, sub }) {
+  const max = Math.max(...rows.map((r) => r[valueKey]), 1);
+  return (
+    <div className="space-y-3">
+      {rows.map((r) => (
+        <div key={r[labelKey]}>
+          <div className="flex items-baseline justify-between gap-3 text-sm">
+            <span className="font-semibold text-gray-800 dark:text-gray-200 truncate">{r[labelKey]}</span>
+            <span className="tabular-nums text-gray-900 dark:text-white font-bold shrink-0">{fmt(r[valueKey])}</span>
+          </div>
+          <div className="mt-1 h-2 rounded-full bg-gray-100 dark:bg-white/5 overflow-hidden">
+            <div className="h-full rounded-full" style={{ width: `${(r[valueKey] / max) * 100}%`, background: color }} />
+          </div>
+          {sub && <div className="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">{sub(r)}</div>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const STATUS_ROWS = [
+  { key: 'published', label: 'Published', icon: '✓', cls: 'bg-emerald-600 dark:bg-emerald-500' },
+  { key: 'scheduled', label: 'Scheduled', icon: '🕒', cls: 'bg-indigo-600 dark:bg-indigo-400' },
+  { key: 'failed', label: 'Failed', icon: '!', cls: 'bg-rose-600 dark:bg-rose-500' },
+  { key: 'draft', label: 'Drafts', icon: '✎', cls: 'bg-gray-400 dark:bg-gray-500' }
+];
+
+// ---------------------------------------------------------------------------
+// Page
+// ---------------------------------------------------------------------------
 
 export default function Dashboard() {
   const navigate = useNavigate();
   const { user, refreshProfile } = useAuth();
   const { theme = 'dark' } = useOutletContext() || {};
+  const colors = PALETTE[theme === 'light' ? 'light' : 'dark'];
 
-  const [totalCount, setTotalCount] = useState(null);
+  const [pages, setPages] = useState([]);
+  const [pageId, setPageId] = useState('');
+  const [days, setDays] = useState(30);
   const [overview, setOverview] = useState(null);
   const [insights, setInsights] = useState(null);
-  const [recent, setRecent] = useState([]);
+  const [insightsError, setInsightsError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshMsg, setRefreshMsg] = useState('');
+  const [showTable, setShowTable] = useState(false);
   const [needsReconnect, setNeedsReconnect] = useState(false);
   const [connecting, setConnecting] = useState(false);
 
-  // Sync profile + Facebook Pages as soon as the dashboard opens (e.g. right after Facebook login)
   useEffect(() => {
+    // Sync profile + Facebook Pages as soon as the dashboard opens (e.g. right after Facebook login)
     refreshProfile();
-  }, []);
-
-  useEffect(() => {
-    let alive = true;
-    postService
-      .getCount()
-      .then((res) => alive && setTotalCount(res?.count ?? res?.data?.count ?? 0))
-      .catch(() => alive && setTotalCount(0));
-    analyticsService
-      .getOverview({ days: 7 })
-      .then((res) => alive && setOverview(res?.data || null))
-      .catch(() => {});
-    analyticsService
-      .getPageInsights({ days: 7 })
-      .then((res) => alive && setInsights(res?.data || null))
-      .catch(() => {});
-    postService
-      .getHistory()
-      .then((res) => {
-        const posts = res?.posts || res?.data?.posts || [];
-        if (alive) setRecent(posts.filter(isPublished).slice(0, 3));
-      })
-      .catch(() => {});
     facebookService
       .getPages()
-      .then((res) => alive && setNeedsReconnect(Boolean(res?.needsReconnect ?? res?.data?.needsReconnect)))
-      .catch((err) => alive && setNeedsReconnect(err?.data?.code === 'FB_TOKEN_EXPIRED'));
-    return () => {
-      alive = false;
-    };
+      .then((res) => {
+        setPages(res?.pages || res?.data?.pages || []);
+        setNeedsReconnect(Boolean(res?.needsReconnect ?? res?.data?.needsReconnect));
+      })
+      .catch((err) => {
+        setPages([]);
+        setNeedsReconnect(err?.data?.code === 'FB_TOKEN_EXPIRED');
+      });
   }, []);
 
   const reconnect = async () => {
@@ -127,25 +434,67 @@ export default function Dashboard() {
     }
   };
 
-  const fbConnected = Boolean(user?.facebookConnected || user?.facebookId);
-  const showReconnect = fbConnected && (needsReconnect || insights?.needsPermission);
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    setInsightsError('');
+    try {
+      const res = await analyticsService.getOverview({ pageId, days });
+      setOverview(res?.data || null);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+    try {
+      const res = await analyticsService.getPageInsights({ pageId, days });
+      setInsights(res?.data || null);
+    } catch (err) {
+      setInsights(null);
+      setInsightsError(err.message);
+    }
+  }, [pageId, days]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const refresh = async () => {
+    setRefreshing(true);
+    setRefreshMsg('');
+    try {
+      const res = await analyticsService.refreshStats({ pageId });
+      setRefreshMsg(res?.message || 'Stats updated.');
+      await load();
+    } catch (err) {
+      setRefreshMsg(err.message);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   const t = overview?.totals;
   const c = overview?.change || {};
+  const hasPosts = (t?.posts || 0) > 0;
+  const statusTotal = overview ? STATUS_ROWS.reduce((s, r) => s + (overview.statusCounts[r.key] || 0), 0) : 0;
   const best = overview?.bestSlot;
+  const fbConnected = Boolean(user?.facebookConnected || user?.facebookId);
+  const showReconnect = fbConnected && (needsReconnect || insights?.needsPermission);
 
   return (
-    <div className="space-y-6 animate-fadeIn max-w-5xl mx-auto">
+    <div className="space-y-6 animate-fadeIn">
       {/* Header: one primary action */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-gray-200 dark:border-white/[0.08]">
         <div>
           <h1 className="text-2xl sm:text-3xl font-black text-gray-900 dark:text-white tracking-tight">
             {user?.name ? `Welcome back, ${user.name.split(' ')[0]}` : 'Dashboard'}
           </h1>
-          <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">Here is how your Page did in the last 7 days.</p>
+          <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">Your Facebook Pages and how your posts are performing.</p>
         </div>
         <button
+          type="button"
           onClick={() => navigate('/generate')}
-          className="h-10 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-sm transition active:scale-95"
+          className="h-10 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm shadow-sm transition active:scale-95 shrink-0"
         >
           + Create New Post
         </button>
@@ -159,7 +508,7 @@ export default function Dashboard() {
             <b>Reconnect Facebook</b>{' '}
             {needsReconnect
               ? 'Your Facebook session has expired, so posting and stats are paused.'
-              : 'to allow Page insights (views and followers) for Analytics.'}
+              : 'to allow Page insights (views and followers) on this dashboard.'}
           </div>
           <button
             type="button"
@@ -174,110 +523,307 @@ export default function Dashboard() {
 
       <FacebookPagesPanel compact />
 
-      {/* Last 7 days summary */}
-      <section className={`${card} p-5 sm:p-6`}>
-        <div className="flex items-center justify-between gap-3 mb-5">
-          <h2 className="text-sm font-bold uppercase tracking-wide text-gray-800 dark:text-slate-200">Last 7 days</h2>
-          <button
-            type="button"
-            onClick={() => navigate('/analytics')}
-            className="text-sm font-semibold text-indigo-700 dark:text-indigo-300 hover:underline"
-          >
-            View Analytics →
-          </button>
+      {/* Performance: filters in one row above the charts */}
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pt-2">
+        <div>
+          <h2 className="text-xl font-black text-gray-900 dark:text-white tracking-tight">Performance</h2>
+          <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
+            {overview?.lastSyncedAt
+              ? `Stats updated ${new Date(overview.lastSyncedAt).toLocaleString()}.`
+              : 'Press Refresh stats to pull the latest numbers from Facebook.'}
+          </p>
         </div>
 
-        <div className="grid gap-6 lg:grid-cols-5">
-          <div className="lg:col-span-3 grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-5">
-            <MiniStat label="Posts published" value={fmt(t?.posts)} change={c.posts} />
-            <MiniStat label="Reactions" value={fmt(t?.reactions)} change={c.reactions} />
-            <MiniStat label="Comments" value={fmt(t?.comments)} change={c.comments} />
-            <MiniStat label="Shares" value={fmt(t?.shares)} change={c.shares} />
-            <MiniStat
+        {/* Filters: one row above the charts */}
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={pageId}
+            onChange={(e) => setPageId(e.target.value)}
+            className="h-9 rounded-xl border border-gray-300 dark:border-white/15 bg-white dark:bg-zinc-900 px-3 text-sm text-gray-800 dark:text-gray-100"
+            aria-label="Facebook Page"
+          >
+            <option value="">All Pages</option>
+            {pages.map((p) => (
+              <option key={p.pageId} value={p.pageId}>{p.name || p.pageId}</option>
+            ))}
+          </select>
+          <div className="inline-flex h-9 rounded-xl border border-gray-300 dark:border-white/15 overflow-hidden" role="group" aria-label="Date range">
+            {RANGES.map((r) => (
+              <button
+                key={r}
+                type="button"
+                onClick={() => setDays(r)}
+                className={`px-3 text-sm font-semibold transition-colors ${
+                  days === r
+                    ? 'bg-indigo-600 text-white'
+                    : 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/10'
+                }`}
+              >
+                {r}d
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={refresh}
+            disabled={refreshing}
+            className="h-9 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-semibold"
+          >
+            {refreshing ? 'Refreshing…' : '↻ Refresh stats'}
+          </button>
+        </div>
+      </div>
+
+      {refreshMsg && <div className="text-sm text-gray-700 dark:text-gray-300">{refreshMsg}</div>}
+      {error && (
+        <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-sm text-rose-800 dark:text-rose-300">
+          {error}
+        </div>
+      )}
+
+      {loading && !overview ? (
+        <EmptyNote>Loading analytics…</EmptyNote>
+      ) : overview ? (
+        <>
+          {/* KPI tiles */}
+          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+            <StatTile label="Posts published" value={fmt(t.posts)} change={c.posts} />
+            <StatTile label="Reactions" value={fmt(t.reactions)} change={c.reactions} />
+            <StatTile label="Comments" value={fmt(t.comments)} change={c.comments} />
+            <StatTile label="Shares" value={fmt(t.shares)} change={c.shares} />
+            <StatTile label="Avg engagement / post" value={fmt(t.avgEngagement)} change={c.avgEngagement} />
+            <StatTile
               label="Followers"
-              value={fmt(insights?.followers)}
-              change={undefined}
+              value={insights?.followers !== null && insights?.followers !== undefined ? fmt(insights.followers) : '–'}
+              hint={
+                insights?.totals?.netFollows !== undefined
+                  ? `${insights.totals.netFollows >= 0 ? '+' : ''}${fmt(insights.totals.netFollows)} in ${days}d`
+                  : pageId || pages.length ? 'selected Page' : 'connect a Page'
+              }
             />
-            <MiniStat label="Posts generated (all time)" value={fmt(totalCount)} />
           </div>
+          <p className="-mt-3 text-[11px] text-gray-500 dark:text-gray-400">
+            Change is compared with the previous {days} days. Engagement = reactions + comments + shares.
+          </p>
 
-          <div className="lg:col-span-2 flex flex-col gap-3 min-w-0">
-            <div className="rounded-2xl bg-gray-50 dark:bg-white/[0.04] border border-gray-100 dark:border-white/5 p-4">
-              <div className="text-xs font-semibold text-gray-600 dark:text-gray-400">Daily engagement</div>
-              {overview?.daily ? (
-                <Sparkline daily={overview.daily} color={SPARK[theme === 'light' ? 'light' : 'dark']} />
-              ) : (
-                <div className="h-16 rounded-lg bg-gray-100 dark:bg-white/5 animate-pulse mt-1" />
-              )}
+          {!hasPosts && (
+            <div className={`${card} p-6 text-center`}>
+              <div className="text-sm text-gray-700 dark:text-gray-300">
+                No published posts in the last {days} days{pageId ? ' for this Page' : ''}.
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/generate')}
+                className="mt-3 h-9 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold"
+              >
+                Create a post
+              </button>
             </div>
-            <div className="rounded-2xl bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-100 dark:border-indigo-500/20 p-4 text-sm text-gray-800 dark:text-gray-200">
-              <div className="text-xs font-semibold text-gray-600 dark:text-gray-400">Best time to post</div>
-              {best ? (
-                <div className="mt-1 font-bold">{DAYS[best.day]}, around {fmtHour(best.hour)}</div>
-              ) : (
-                <div className="mt-1 text-gray-600 dark:text-gray-400">Publish a few posts to find out.</div>
-              )}
-            </div>
-          </div>
-        </div>
-      </section>
+          )}
 
-      {/* Recent posts */}
-      <section className={`${card} p-5 sm:p-6`}>
-        <div className="flex items-center justify-between gap-3 mb-4">
-          <h2 className="text-sm font-bold uppercase tracking-wide text-gray-800 dark:text-slate-200">Recent posts</h2>
-          <button
-            type="button"
-            onClick={() => navigate('/history')}
-            className="text-sm font-semibold text-indigo-700 dark:text-indigo-300 hover:underline"
-          >
-            All posts →
-          </button>
-        </div>
-        {recent.length ? (
-          <div className="grid gap-3 sm:grid-cols-3">
-            {recent.map((p) => {
-              const url = facebookPostUrl(p);
-              return (
-                <div key={p._id} className="rounded-2xl border border-gray-200 dark:border-white/10 overflow-hidden flex flex-col">
-                  {p.photocardUrl ? (
-                    <img src={p.photocardUrl} alt="" className="w-full h-36 object-cover" />
-                  ) : (
-                    <div className="w-full h-36 bg-gray-100 dark:bg-white/5 p-3 text-xs text-gray-600 dark:text-gray-400 overflow-hidden">
-                      {p.generatedCaption}
+          {/* Engagement over time */}
+          <section className={`${card} p-5`}>
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <div>
+                <h2 className={sectionTitle}>Engagement by publish day</h2>
+                <p className="text-xs text-gray-500 dark:text-gray-400">Current totals of the posts published each day</p>
+              </div>
+              <div className="flex items-center gap-4">
+                <Legend colors={colors} />
+                <button
+                  type="button"
+                  onClick={() => setShowTable((v) => !v)}
+                  className="text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:underline"
+                >
+                  {showTable ? 'Show chart' : 'Show table'}
+                </button>
+              </div>
+            </div>
+            {showTable ? (
+              <div className="max-h-72 overflow-auto">
+                <table className="w-full text-sm">
+                  <thead className="text-left text-xs text-gray-600 dark:text-gray-400">
+                    <tr>
+                      <th className="py-1 pr-3">Date</th>
+                      <th className="py-1 pr-3 text-right">Posts</th>
+                      {SERIES.map((s) => <th key={s.key} className="py-1 pr-3 text-right">{s.label}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody className="text-gray-800 dark:text-gray-200 tabular-nums">
+                    {[...overview.daily].reverse().map((d) => (
+                      <tr key={d.date} className="border-t border-gray-100 dark:border-white/5">
+                        <td className="py-1 pr-3">{fmtDay(d.date, { weekday: 'short', month: 'short', day: 'numeric' })}</td>
+                        <td className="py-1 pr-3 text-right">{d.posts}</td>
+                        {SERIES.map((s) => <td key={s.key} className="py-1 pr-3 text-right">{fmt(d[s.key])}</td>)}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <EngagementChart daily={overview.daily} colors={colors} />
+            )}
+          </section>
+
+          {/* Page insights */}
+          <section className={`${card} p-5`}>
+            <div className="mb-4">
+              <h2 className={sectionTitle}>Page insights{insights?.pageName ? ` · ${insights.pageName}` : ''}</h2>
+              <p className="text-xs text-gray-500 dark:text-gray-400">
+                From Facebook{!pageId && insights?.pageName ? ' (your selected Page; pick a Page above to switch)' : ''}
+              </p>
+            </div>
+            {insightsError ? (
+              <EmptyNote>{insightsError}</EmptyNote>
+            ) : insights ? (
+              <>
+                <div className="grid gap-5 md:grid-cols-2">
+                  <div>
+                    <div className="flex items-baseline justify-between">
+                      <span className="text-sm font-semibold text-gray-800 dark:text-gray-200">Daily views</span>
+                      <span className="text-lg font-black text-gray-900 dark:text-white tabular-nums">{fmt(insights.totals.views)}</span>
                     </div>
-                  )}
-                  <div className="p-3 flex-1 flex flex-col">
-                    <div className="text-sm font-bold text-gray-900 dark:text-white truncate">{p.productName}</div>
-                    <div className="mt-1 flex gap-3 text-xs text-gray-600 dark:text-gray-400 tabular-nums">
-                      <span>👍 {fmt(p.reactionsCount || 0)}</span>
-                      <span>💬 {fmt(p.commentsCount || 0)}</span>
-                      <span>↗ {fmt(p.sharesCount || 0)}</span>
+                    {insights.series.views ? (
+                      <TrendLine series={insights.series.views} color={colors.reactions} gridColor={colors.grid} axisColor={colors.axis} label="Daily Page views" />
+                    ) : (
+                      <EmptyNote>Views are not available for this Page.</EmptyNote>
+                    )}
+                    {insights.totals.viewers !== undefined && (
+                      <div className="text-[11px] text-gray-500 dark:text-gray-400">
+                        {fmt(insights.totals.viewers)} viewers (summed per day)
+                      </div>
+                    )}
+                  </div>
+                  <div>
+                    <div className="flex items-baseline justify-between">
+                      <span className="text-sm font-semibold text-gray-800 dark:text-gray-200">New followers</span>
+                      <span className="text-lg font-black text-gray-900 dark:text-white tabular-nums">{fmt(insights.totals.newFollows)}</span>
                     </div>
-                    {url && (
-                      <a
-                        href={url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="mt-2 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:underline"
-                      >
-                        Open on Facebook
-                      </a>
+                    {insights.series.newFollows ? (
+                      <TrendLine series={insights.series.newFollows} color={colors.shares} gridColor={colors.grid} axisColor={colors.axis} label="Daily new followers" />
+                    ) : (
+                      <EmptyNote>Follower data is not available for this Page.</EmptyNote>
+                    )}
+                    {insights.totals.unfollows !== undefined && (
+                      <div className="text-[11px] text-gray-500 dark:text-gray-400">{fmt(insights.totals.unfollows)} unfollows</div>
                     )}
                   </div>
                 </div>
-              );
-            })}
+              </>
+            ) : (
+              <EmptyNote>Loading Page insights…</EmptyNote>
+            )}
+          </section>
+
+          <div className="grid gap-6 xl:grid-cols-5">
+            {/* Best time */}
+            <section className={`${card} p-5 xl:col-span-3 min-w-0`}>
+              <h2 className={sectionTitle}>Best time to post</h2>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
+                Average engagement per post by weekday and hour (your local time, all published posts)
+              </p>
+              {overview.heatmap.length ? (
+                <>
+                  {best && (
+                    <div className="mb-4 p-3 rounded-xl bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-100 dark:border-indigo-500/20 text-sm text-gray-800 dark:text-gray-200">
+                      Best so far: <b>{DAYS[best.day]} around {fmtHour(best.hour)}</b> · {best.avgEngagement} avg engagement
+                      {best.posts < 3 && <span className="text-gray-500 dark:text-gray-400"> (only {best.posts} post{best.posts === 1 ? '' : 's'}; post more to confirm)</span>}
+                    </div>
+                  )}
+                  <BestTimeHeatmap heatmap={overview.heatmap} colors={colors} />
+                </>
+              ) : (
+                <EmptyNote>Publish a few posts to see your best posting time.</EmptyNote>
+              )}
+            </section>
+
+            {/* Status + categories */}
+            <div className="xl:col-span-2 space-y-6 min-w-0">
+              <section className={`${card} p-5`}>
+                <h2 className={`${sectionTitle} mb-4`}>Post status · {days}d</h2>
+                {statusTotal ? (
+                  <>
+                    <div className="flex h-3 rounded-full overflow-hidden gap-[2px] mb-4">
+                      {STATUS_ROWS.filter((r) => overview.statusCounts[r.key]).map((r) => (
+                        <div key={r.key} className={r.cls} style={{ width: `${(overview.statusCounts[r.key] / statusTotal) * 100}%` }} />
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {STATUS_ROWS.map((r) => (
+                        <div key={r.key} className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                          <span className={`w-5 h-5 rounded-full text-[10px] text-white flex items-center justify-center ${r.cls}`}>{r.icon}</span>
+                          <span className="flex-1">{r.label}</span>
+                          <span className="font-bold tabular-nums text-gray-900 dark:text-white">{overview.statusCounts[r.key] || 0}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <EmptyNote>No posts in this period.</EmptyNote>
+                )}
+              </section>
+
+              <section className={`${card} p-5`}>
+                <h2 className={`${sectionTitle} mb-4`}>Top categories</h2>
+                {overview.categories.length ? (
+                  <HBarList
+                    rows={overview.categories}
+                    color={colors.reactions}
+                    valueKey="engagement"
+                    labelKey="category"
+                    sub={(r) => `${r.posts} post${r.posts === 1 ? '' : 's'} · ${r.avgEngagement} avg`}
+                  />
+                ) : (
+                  <EmptyNote>No published posts in this period.</EmptyNote>
+                )}
+              </section>
+            </div>
           </div>
-        ) : (
-          <div className="py-6 text-center text-sm text-gray-600 dark:text-gray-400">
-            No published posts yet.{' '}
-            <button type="button" onClick={() => navigate('/generate')} className="font-semibold text-indigo-700 dark:text-indigo-300 hover:underline">
-              Create your first post
-            </button>
-          </div>
-        )}
-      </section>
+
+          {/* Top posts */}
+          <section className={`${card} p-5`}>
+            <h2 className={`${sectionTitle} mb-4`}>Top posts · {days}d</h2>
+            {overview.topPosts.length ? (
+              <div className="divide-y divide-gray-100 dark:divide-white/5">
+                {overview.topPosts.map((p, i) => {
+                  const url = facebookPostUrl(p);
+                  return (
+                    <div key={p._id} className="py-3 flex items-center gap-3 sm:gap-4">
+                      <div className="w-6 text-center text-sm font-black text-gray-500 dark:text-gray-400">{i + 1}</div>
+                      {p.photocardUrl ? (
+                        <img src={p.photocardUrl} alt="" className="hidden sm:block w-14 h-14 rounded-xl object-cover border border-gray-200 dark:border-white/10 shrink-0" />
+                      ) : (
+                        <div className="hidden sm:block w-14 h-14 rounded-xl bg-gray-100 dark:bg-white/5 shrink-0" />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-bold text-gray-900 dark:text-white truncate">{p.productName}</div>
+                        <div className="text-xs text-gray-600 dark:text-gray-400 truncate">{p.generatedCaption}</div>
+                        <div className="mt-1 flex flex-wrap gap-x-3 text-[11px] text-gray-600 dark:text-gray-400 tabular-nums">
+                          <span>👍 {fmt(p.reactionsCount)}</span>
+                          <span>💬 {fmt(p.commentsCount)}</span>
+                          <span>↗ {fmt(p.sharesCount)}</span>
+                          {p.viewsCount > 0 && <span>👁 {fmt(p.viewsCount)}</span>}
+                          <span>{new Date(p.publishedAt).toLocaleDateString()}</span>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="text-lg font-black text-gray-900 dark:text-white tabular-nums">{fmt(p.engagement)}</div>
+                        {url && (
+                          <a href={url} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:underline">
+                            Open on Facebook
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <EmptyNote>No published posts in this period.</EmptyNote>
+            )}
+          </section>
+        </>
+      ) : null}
 
       <UpcomingScheduledWidget />
     </div>
