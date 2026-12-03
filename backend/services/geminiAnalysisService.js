@@ -75,31 +75,13 @@ JSON FORMAT TO RETURN (RAW JSON ONLY, NO MARKDOWN BLOCK):
   "backgroundPrompt": "Photorealistic 3D commercial advertising studio stage with..."
 }`;
 
-    // Run Gemini generation with strict 4-second timeout to prevent stalling
-    let timer;
-    const timeoutPromise = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error('Gemini API call timed out after 4000ms')), 4000);
+    const text = await aiConfig.generateText({
+      contents: prompt,
+      timeoutMs: 15000,
+      config: { temperature: 0.4, maxOutputTokens: 4096, responseMimeType: 'application/json' }
     });
-
-    try {
-      const response = await Promise.race([
-        aiConfig.genAIClient.models.generateContent({
-          model: aiConfig.modelName,
-          contents: prompt,
-          config: {
-            temperature: 0.4,
-            maxOutputTokens: 800
-          }
-        }),
-        timeoutPromise
-      ]);
-
-      const text = response?.text?.trim() || '';
-      const cleanJson = text.replace(/```json/gi, '').replace(/```/g, '').trim();
-      return JSON.parse(cleanJson);
-    } finally {
-      clearTimeout(timer);
-    }
+    const cleanJson = text.replace(/```json/gi, '').replace(/```/g, '').trim();
+    return JSON.parse(cleanJson);
   }
 
   /**

@@ -154,14 +154,16 @@ class AiService {
       pricingWarnings: Object.values(pricing.errors)
     };
 
-    if (aiConfig.isAiConfigured() && aiConfig.genAIClient) {
+    let aiError = aiConfig.describeAiError(null);
+    if (aiConfig.isAiConfigured()) {
       try {
         const caption = await this._generateWithGemini(input);
         if (caption && caption.length > 20) {
           return { success: true, caption, provider: 'Google Gemini AI', model: aiConfig.modelName, aiUsed: true, ...meta };
         }
-        logger.warn('Gemini returned an empty or very short caption. Using local caption writer.');
+        aiError = 'Gemini returned an empty answer.';
       } catch (err) {
+        aiError = aiConfig.describeAiError(err);
         logger.warn(`Gemini caption failed (${err.message}). Using local caption writer.`);
       }
     }
@@ -171,6 +173,7 @@ class AiService {
       caption: this._generateLocalCaption(input),
       provider: 'OmniMarket local writer',
       aiUsed: false,
+      aiError,
       ...meta
     };
   }
@@ -218,30 +221,16 @@ class AiService {
   async _generateWithGemini(input) {
     const promptText = this._buildPrompt(input);
     logger.info(`Gemini caption: model=${aiConfig.modelName} language=${input.language} tone=${input.tone} structure=${input.structure.id}`);
-
-    let timer;
-    const timeoutPromise = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`Gemini caption timed out after ${CAPTION_TIMEOUT_MS}ms`)), CAPTION_TIMEOUT_MS);
+    const text = await aiConfig.generateText({
+      contents: promptText,
+      timeoutMs: CAPTION_TIMEOUT_MS,
+      config: {
+        temperature: Math.max(aiConfig.temperature, 0.9),
+        // Thinking models spend part of this budget before writing, so keep it roomy
+        maxOutputTokens: Math.max(aiConfig.maxOutputTokens, 4096)
+      }
     });
-
-    try {
-      const response = await Promise.race([
-        aiConfig.genAIClient.models.generateContent({
-          model: aiConfig.modelName,
-          contents: promptText,
-          config: {
-            temperature: Math.max(aiConfig.temperature, 0.9),
-            // Thinking models spend part of this budget before writing, so keep it roomy
-            maxOutputTokens: Math.max(aiConfig.maxOutputTokens, 4096)
-          }
-        }),
-        timeoutPromise
-      ]);
-
-      return this._cleanCaption(response?.text || '');
-    } finally {
-      clearTimeout(timer);
-    }
+    return this._cleanCaption(text);
   }
 
   _cleanCaption(text) {
