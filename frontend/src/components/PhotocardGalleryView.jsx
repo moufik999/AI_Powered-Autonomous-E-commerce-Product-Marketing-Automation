@@ -62,9 +62,6 @@ export default function PhotocardGalleryView({ onNavigateToGenerator }) {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs font-semibold mb-2">
-            <span>🎨</span> Generated Assets Gallery
-          </div>
           <div className="flex items-center gap-3">
             <h2 className="text-2xl font-black text-white tracking-tight">
               All Photocards
@@ -73,9 +70,6 @@ export default function PhotocardGalleryView({ onNavigateToGenerator }) {
               Total Photocards: {photocards.length}
             </span>
           </div>
-          <p className="text-slate-400 text-xs sm:text-sm mt-1">
-            Dedicated gallery of branded commercial photocards with visible Amar bazar logo watermark, price tags, and category labels.
-          </p>
         </div>
 
         <div className="flex items-center gap-3">
