@@ -15,7 +15,11 @@ export const aiService = {
     prompt,
     platform = 'Facebook',
     tone,
-    pageId
+    language,
+    pageId,
+    previousCaption,
+    previousStructure,
+    mode
   }) => {
     return request('/ai/generate', {
       method: 'POST',
@@ -28,6 +32,8 @@ export const aiService = {
         prompt: prompt || productName,
         platform,
         tone,
+        language,
+        ...(previousCaption ? { previousCaption, previousStructure, mode } : {}),
         ...(pageId ? { pageId } : {})
       })
     });

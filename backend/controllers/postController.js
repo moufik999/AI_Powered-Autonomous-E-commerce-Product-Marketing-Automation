@@ -7,6 +7,7 @@ const logger = require('../utils/logger');
 
 const facebookPageService = require('../services/facebookPageService');
 const facebookConfig = require('../config/facebook');
+const cloudinaryService = require('../services/cloudinaryService');
 
 const EMPTY_INSIGHTS = { reactionsCount: 0, likesCount: 0, commentsCount: 0, repliesCount: 0, sharesCount: 0 };
 
@@ -350,4 +351,23 @@ exports.cancelScheduled = asyncHandler(async (req, res) => {
   } catch (err) {
     return sendScheduleError(res, err);
   }
+});
+
+// Upload one extra product photo (for multi-photo posts) and return its hosted URL
+exports.uploadImage = asyncHandler(async (req, res) => {
+  const image = String(req.body?.image || '');
+  if (!/^data:image\/(png|jpe?g|webp);base64,/i.test(image)) {
+    return res.status(400).json({ success: false, message: 'Send a PNG, JPG or WEBP image.' });
+  }
+  // ~6 MB of base64 is plenty for a resized product photo
+  if (image.length > 8 * 1024 * 1024) {
+    return res.status(413).json({ success: false, message: 'This photo is too large. Use a photo under 5 MB.' });
+  }
+  const uploaded = await cloudinaryService.uploadImage(image, { folder: 'omnimarket_post_photos' });
+  return successResponse(res, {
+    statusCode: 201,
+    url: uploaded.secureUrl,
+    hosted: Boolean(uploaded.isCloudinary),
+    data: { url: uploaded.secureUrl, hosted: Boolean(uploaded.isCloudinary) }
+  });
 });

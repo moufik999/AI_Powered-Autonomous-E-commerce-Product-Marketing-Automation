@@ -6,7 +6,7 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
-import { useRAGPost } from '../hooks/useRAGPost';
+import { useRAGPost, MAX_EXTRA_PHOTOS } from '../hooks/useRAGPost';
 import { removeImageBackground } from '../utils/photocardCompositor';
 import { photocardService } from '../services/photocardService';
 import { postService } from '../services/postService';
@@ -14,6 +14,44 @@ import { useAuth } from '../context/AuthContext';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { analyticsService } from '../services/analyticsService';
 import ScheduleTimePicker from './ScheduleTimePicker';
+
+const LANGUAGE_OPTIONS = [
+  { id: 'bn', label: 'Bangla' },
+  { id: 'en', label: 'English' },
+  { id: 'banglish', label: 'Banglish' }
+];
+
+const TONE_OPTIONS = [
+  { id: 'friendly', label: 'Friendly' },
+  { id: 'professional', label: 'Professional' },
+  { id: 'offer', label: 'Offer / Sale' },
+  { id: 'premium', label: 'Premium' },
+  { id: 'fun', label: 'Fun' }
+];
+
+const optionLabel = (list, id) => list.find((o) => o.id === id)?.label || '';
+
+// Small segmented control (text only, no icons)
+const Segmented = ({ options, value, onChange, disabled }) => (
+  <div className="flex flex-wrap gap-1.5">
+    {options.map((o) => (
+      <button
+        key={o.id}
+        type="button"
+        disabled={disabled}
+        onClick={() => onChange(o.id)}
+        aria-pressed={value === o.id}
+        className={`px-3 py-2 rounded-xl border text-xs font-bold transition disabled:opacity-50 ${
+          value === o.id
+            ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm'
+            : 'bg-white border-gray-300 text-gray-700 hover:border-indigo-400'
+        }`}
+      >
+        {o.label}
+      </button>
+    ))}
+  </div>
+);
 
 const CATEGORY_SUGGESTIONS = [
   'Gaming',
@@ -55,6 +93,22 @@ const RAGPostGenerator = () => {
     setDiscount,
     details,
     setDetails,
+    language,
+    setLanguage,
+    tone,
+    setTone,
+    pricing,
+    pricingErrors,
+    captionMeta,
+    regenerating,
+    regenerateCaption,
+    updateCaption,
+    extraPhotos,
+    extraImageUrls,
+    extraPhotosUploading,
+    addExtraPhotos,
+    removeExtraPhoto,
+    moveExtraPhoto,
     imagePreviewUrl,
     handleFileUpload,
     handleUrlChange,
@@ -97,6 +151,9 @@ const RAGPostGenerator = () => {
   const [previewScheduleOpen, setPreviewScheduleOpen] = useState(false);
   const [actionMessage, setActionMessage] = useState({ type: '', text: '' });
 
+  // Text printed on the photocard; once the user edits it, re-renders keep their text
+  const [cardText, setCardText] = useState({ headline: '', features: ['', '', ''], edited: false });
+
   useEffect(() => {
     const repost = location.state?.repost;
     if (!repost?._id) return;
@@ -123,6 +180,7 @@ const RAGPostGenerator = () => {
   };
 
   const fileInputRef = useRef(null);
+  const extraPhotosInputRef = useRef(null);
   const previewRef = useRef(null);
 
   // Process Real Product Photo into Transparent Cutout
@@ -193,6 +251,9 @@ const RAGPostGenerator = () => {
     excludeLayout: layoutStyle === 'auto' ? photocardResult?.layout?.id : undefined,
     pageId: selectedPage?.pageId || undefined,
     userEmail: activeUserEmail,
+    ...(cardText.edited
+      ? { headline: cardText.headline.trim(), features: cardText.features.map((f) => f.trim()).filter(Boolean) }
+      : {}),
     ...extra
   });
 
@@ -200,6 +261,15 @@ const RAGPostGenerator = () => {
     const photocard = res?.photocard || res?.data?.photocard || res?.data;
     if (photocard && photocard.finalImageUrl) {
       setPhotocardResult(photocard);
+      setCardText((prev) =>
+        prev.edited
+          ? prev
+          : {
+              headline: photocard.analysis?.marketingHeadline || '',
+              features: [0, 1, 2].map((i) => photocard.analysis?.features?.[i] || ''),
+              edited: false
+            }
+      );
       return photocard;
     }
     return null;
@@ -231,13 +301,20 @@ const RAGPostGenerator = () => {
   const handleSubmit = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
     if (!productName.trim() || !category.trim()) return;
+    if (pricingErrors.price || pricingErrors.discount) return;
     setActionMessage({ type: '', text: '' });
 
     setPreviewScheduleOpen(false);
+    // A fresh post starts from the AI's card text again
+    const freshCard = { headline: '', features: ['', '', ''], edited: false };
+    setCardText(freshCard);
 
     const [generatedPosts, photocard] = await Promise.all([
-      generatePostText(null, { pageId: selectedPage?.pageId, previousCaption: repostOf?.generatedCaption || undefined }),
-      generatePhotocard()
+      generatePostText(null, {
+        pageId: selectedPage?.pageId,
+        ...(repostOf?.generatedCaption ? { previousCaption: repostOf.generatedCaption, mode: 'repost' } : {})
+      }),
+      generatePhotocard({ headline: undefined, features: undefined })
     ]);
     const caption = generatedPosts?.[0]?.caption || photocard?.analysis?.marketingHeadline || '';
 
@@ -262,6 +339,20 @@ const RAGPostGenerator = () => {
     if (caption) {
       setTimeout(() => previewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
     }
+  };
+
+  // Re-render the card with the text the user typed
+  const handleApplyCardText = async () => {
+    await generatePhotocard({
+      headline: cardText.headline.trim(),
+      features: cardText.features.map((f) => f.trim()).filter(Boolean),
+      layoutStyle: photocardResult?.layout?.id || layoutStyle,
+      excludeLayout: undefined
+    });
+  };
+
+  const handleRegenerateCaption = async () => {
+    await regenerateCaption({ pageId: selectedPage?.pageId });
   };
 
   // Switch Template Variation (colour theme)
@@ -309,6 +400,7 @@ const RAGPostGenerator = () => {
       await postService.schedulePost({
         caption: captionText,
         photocardUrl: photocardUrl || photocardResult?.finalImageUrl || '',
+        extraImageUrls,
         scheduledAt: when.toISOString(),
         pageId: selectedPage.pageId,
         productName: productName.trim(),
@@ -390,8 +482,14 @@ const RAGPostGenerator = () => {
     }
   };
 
-  const isGenerating = postLoading || generatingPhotocard;
+  const isGenerating = (postLoading && !regenerating) || generatingPhotocard;
   const isBusy = isGenerating || publishing || scheduling;
+  const hasPriceError = Boolean(pricingErrors.price || pricingErrors.discount);
+  const totalPhotos = 1 + extraImageUrls.length;
+  const inputClass = (hasError) =>
+    `w-full px-4 py-3 border rounded-xl text-gray-900 bg-white placeholder-gray-400 focus:outline-none focus:ring-2 text-sm transition ${
+      hasError ? 'border-rose-400 focus:ring-rose-400 focus:border-rose-400' : 'border-gray-300 focus:ring-blue-500 focus:border-blue-500'
+    }`;
 
   return (
     <div className="max-w-3xl mx-auto p-6 sm:p-8 bg-white rounded-2xl shadow-xl border border-slate-100 font-sans">
@@ -476,11 +574,14 @@ const RAGPostGenerator = () => {
             </label>
             <input
               type="text"
+              inputMode="decimal"
               value={price}
               onChange={(e) => setPrice(e.target.value)}
-              placeholder="Enter price (e.g., 185000 BDT or 1850 BDT)"
-              className="w-full px-4 py-3 border border-gray-300 rounded-xl text-gray-900 bg-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm transition"
+              placeholder="Enter price (e.g., 1850 or 1,850 BDT)"
+              aria-invalid={Boolean(pricingErrors.price)}
+              className={inputClass(pricingErrors.price)}
             />
+            {pricingErrors.price && <p className="mt-1 text-[11px] font-semibold text-rose-600">{pricingErrors.price}</p>}
           </div>
 
           <div>
@@ -491,9 +592,17 @@ const RAGPostGenerator = () => {
               type="text"
               value={discount}
               onChange={(e) => setDiscount(e.target.value)}
-              placeholder="Enter discount (e.g., 10% or 15000 BDT OFF)"
-              className="w-full px-4 py-3 border border-gray-300 rounded-xl text-gray-900 bg-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm transition"
+              placeholder="Enter discount (e.g., 10% or 200)"
+              aria-invalid={Boolean(pricingErrors.discount)}
+              className={inputClass(pricingErrors.discount)}
             />
+            {pricingErrors.discount ? (
+              <p className="mt-1 text-[11px] font-semibold text-rose-600">{pricingErrors.discount}</p>
+            ) : pricing.offerPrice !== null ? (
+              <p className="mt-1 text-[11px] font-semibold text-emerald-700">
+                Offer price {pricing.offerPrice.toLocaleString('en-US')} BDT, customer saves {pricing.savings.toLocaleString('en-US')} BDT ({pricing.discountPercent}% off)
+              </p>
+            ) : null}
           </div>
         </div>
 
@@ -509,6 +618,21 @@ const RAGPostGenerator = () => {
             className="w-full p-4 border border-gray-300 rounded-xl text-gray-900 bg-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm transition"
             rows="3"
           />
+          <p className="mt-1 text-[11px] text-gray-500">
+            Features, size, colour, delivery or warranty. AI only states facts you write here.
+          </p>
+        </div>
+
+        {/* Row 3b: Caption language and tone */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-bold text-gray-700 uppercase tracking-wide mb-1.5">Caption Language</label>
+            <Segmented options={LANGUAGE_OPTIONS} value={language} onChange={setLanguage} disabled={isBusy} />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-gray-700 uppercase tracking-wide mb-1.5">Caption Tone</label>
+            <Segmented options={TONE_OPTIONS} value={tone} onChange={setTone} disabled={isBusy} />
+          </div>
         </div>
 
         {/* Row 4: Real Product Photo Upload */}
@@ -581,6 +705,68 @@ const RAGPostGenerator = () => {
           )}
         </div>
 
+        {/* Row 4b: More photos for a multi-photo post */}
+        <div className="pt-1">
+          <div className="flex items-center justify-between mb-1.5">
+            <label className="block text-xs font-bold text-gray-700 uppercase tracking-wide">
+              More Photos <span className="text-gray-400 font-normal">(Optional, carousel)</span>
+            </label>
+            <span className="text-[11px] font-semibold text-gray-500">{extraPhotos.length}/{MAX_EXTRA_PHOTOS}</span>
+          </div>
+          <p className="text-[11px] text-gray-500 mb-2">
+            The photocard is the first photo. Add up to {MAX_EXTRA_PHOTOS} more photos (other angles, colours, packaging) and they post together in one Facebook post.
+          </p>
+          <input
+            ref={extraPhotosInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              addExtraPhotos(e.target.files);
+              e.target.value = '';
+            }}
+          />
+          <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+            {extraPhotos.map((p, i) => (
+              <div key={p.id} className="relative rounded-xl border border-slate-200 bg-slate-50 overflow-hidden">
+                <div className="aspect-square bg-white flex items-center justify-center">
+                  {p.preview ? (
+                    <img src={p.preview} alt={`Extra photo ${i + 1}`} className="w-full h-full object-cover" />
+                  ) : (
+                    <span className="text-[10px] text-gray-400">Loading</span>
+                  )}
+                </div>
+                <div className="px-1.5 py-1 flex items-center justify-between gap-1 text-[10px] font-bold">
+                  <span className={p.status === 'error' ? 'text-rose-600' : p.status === 'uploading' ? 'text-amber-600' : 'text-emerald-700'}>
+                    {p.status === 'error' ? 'Failed' : p.status === 'uploading' ? 'Uploading' : `Photo ${i + 2}`}
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <button type="button" onClick={() => moveExtraPhoto(p.id, -1)} disabled={i === 0} className="px-1.5 rounded border border-slate-300 bg-white text-gray-700 disabled:opacity-30" aria-label="Move left">&lt;</button>
+                    <button type="button" onClick={() => moveExtraPhoto(p.id, 1)} disabled={i === extraPhotos.length - 1} className="px-1.5 rounded border border-slate-300 bg-white text-gray-700 disabled:opacity-30" aria-label="Move right">&gt;</button>
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => removeExtraPhoto(p.id)}
+                  className="absolute top-1 right-1 px-1.5 py-0.5 rounded-md bg-white/90 border border-rose-200 text-rose-600 text-[10px] font-bold"
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
+            {extraPhotos.length < MAX_EXTRA_PHOTOS && (
+              <button
+                type="button"
+                onClick={() => extraPhotosInputRef.current?.click()}
+                className="aspect-square rounded-xl border-2 border-dashed border-gray-300 hover:border-blue-400 hover:bg-slate-50 text-xs font-bold text-gray-600 flex items-center justify-center text-center px-2"
+              >
+                Add photos
+              </button>
+            )}
+          </div>
+        </div>
+
         {/* Design layout picker */}
         <div className="pt-1">
           <label className="block text-xs font-bold text-gray-700 uppercase tracking-wide mb-1.5">
@@ -609,7 +795,7 @@ const RAGPostGenerator = () => {
         {/* Primary Generate / Post / Schedule Button */}
         <button
           type="submit"
-          disabled={isBusy || !productName.trim() || !category.trim()}
+          disabled={isBusy || regenerating || hasPriceError || !productName.trim() || !category.trim()}
           className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold py-3.5 px-6 rounded-xl shadow-lg transition active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 text-sm mt-3"
         >
           {isBusy ? (
@@ -644,15 +830,15 @@ const RAGPostGenerator = () => {
           <button
             type="button"
             onClick={() => handlePublishClick(posts[0]?.caption, 0)}
-            disabled={posts.length === 0 || publishing || scheduling}
+            disabled={posts.length === 0 || publishing || scheduling || extraPhotosUploading || !posts[0]?.caption?.trim()}
             className="px-3 py-2.5 rounded-xl border text-xs font-bold transition bg-blue-600 border-blue-600 text-white hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            {publishing ? 'Posting...' : 'Direct Post'}
+            {publishing ? 'Posting...' : totalPhotos > 1 ? `Direct Post (${totalPhotos} photos)` : 'Direct Post'}
           </button>
           <button
             type="button"
             onClick={() => setPreviewScheduleOpen((v) => !v)}
-            disabled={posts.length === 0 || publishing || scheduling}
+            disabled={posts.length === 0 || publishing || scheduling || extraPhotosUploading}
             className={`px-3 py-2.5 rounded-xl border text-xs font-bold transition disabled:opacity-40 disabled:cursor-not-allowed ${
               previewScheduleOpen ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-indigo-300 text-indigo-700 hover:bg-indigo-50'
             }`}
@@ -715,9 +901,42 @@ const RAGPostGenerator = () => {
               key={index}
               className="p-5 sm:p-6 border border-gray-200 rounded-3xl bg-gray-50/80 shadow-md space-y-5"
             >
-              {/* Dynamic Post Caption */}
-              <div className="p-4 bg-white rounded-2xl border border-gray-200 text-gray-800 text-sm whitespace-pre-wrap leading-relaxed shadow-sm">
-                {post.caption}
+              {/* Editable caption */}
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-extrabold text-gray-700 uppercase tracking-wide">Caption</span>
+                    {captionMeta && (
+                      <span className="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-indigo-100/70 text-indigo-800">
+                        {optionLabel(LANGUAGE_OPTIONS, captionMeta.language)} · {optionLabel(TONE_OPTIONS, captionMeta.tone)}
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleRegenerateCaption}
+                    disabled={regenerating || isBusy}
+                    className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold rounded-xl border border-indigo-200 transition disabled:opacity-50"
+                  >
+                    {regenerating ? 'Writing a new caption...' : 'Regenerate Caption'}
+                  </button>
+                </div>
+                <textarea
+                  value={post.caption}
+                  onChange={(e) => updateCaption(e.target.value, index)}
+                  rows={Math.min(16, Math.max(6, (post.caption || '').split('\n').length + 1))}
+                  className="w-full p-4 bg-white rounded-2xl border border-gray-200 text-gray-800 text-sm leading-relaxed shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-400"
+                  aria-label="Caption"
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2 mt-1 text-[11px]">
+                  <span className="text-gray-500">You can edit the caption. Language and tone above apply to Regenerate too.</span>
+                  <span className="text-gray-400">{(post.caption || '').length} characters</span>
+                </div>
+                {captionMeta && !captionMeta.aiUsed && (
+                  <p className="mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-800">
+                    Gemini AI did not answer, so a simple caption was written instead. Try Regenerate Caption, and check that GEMINI_API_KEY is set on the server.
+                  </p>
+                )}
               </div>
 
               {/* 3D Commercial Studio Photocard Preview Section */}
@@ -812,6 +1031,67 @@ const RAGPostGenerator = () => {
                     Download Photocard
                   </button>
                 </div>
+
+                {/* Edit the text printed on the card */}
+                {photocardResult?.finalImageUrl && (
+                  <div className="mt-4 p-4 rounded-2xl bg-white border border-gray-200 space-y-2">
+                    <div className="text-xs font-extrabold text-gray-700 uppercase tracking-wide">Card Text</div>
+                    <input
+                      type="text"
+                      value={cardText.headline}
+                      maxLength={80}
+                      onChange={(e) => setCardText((c) => ({ ...c, headline: e.target.value, edited: true }))}
+                      placeholder="Headline on the card"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+                    />
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {cardText.features.map((f, i) => (
+                        <input
+                          key={i}
+                          type="text"
+                          value={f}
+                          maxLength={60}
+                          onChange={(e) =>
+                            setCardText((c) => ({ ...c, edited: true, features: c.features.map((x, j) => (j === i ? e.target.value : x)) }))
+                          }
+                          placeholder={`Point ${i + 1}`}
+                          className="w-full px-3 py-2 border border-gray-300 rounded-xl text-xs text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+                        />
+                      ))}
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-gray-500">Some designs show only the headline.</span>
+                      <button
+                        type="button"
+                        onClick={handleApplyCardText}
+                        disabled={generatingPhotocard || !cardText.edited || !cardText.headline.trim()}
+                        className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl transition disabled:opacity-40"
+                      >
+                        {generatingPhotocard ? 'Updating card...' : 'Update Card'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* All photos that go in this post */}
+                {extraPhotos.length > 0 && (
+                  <div className="mt-4">
+                    <div className="text-xs font-extrabold text-gray-700 uppercase tracking-wide mb-2">
+                      Photos in this post ({totalPhotos})
+                    </div>
+                    <div className="flex gap-2 overflow-x-auto pb-1">
+                      {photocardResult?.finalImageUrl && (
+                        <img src={photocardResult.finalImageUrl} alt="Photocard" className="w-20 h-20 flex-shrink-0 rounded-xl object-cover border-2 border-indigo-500" />
+                      )}
+                      {extraPhotos.map((p) =>
+                        p.preview ? (
+                          <img key={p.id} src={p.preview} alt="" className={`w-20 h-20 flex-shrink-0 rounded-xl object-cover border ${p.status === 'ready' ? 'border-slate-200' : 'border-amber-300 opacity-60'}`} />
+                        ) : null
+                      )}
+                    </div>
+                    {extraPhotosUploading && <p className="mt-1 text-[11px] font-semibold text-amber-700">Uploading photos, posting will be ready in a moment.</p>}
+                  </div>
+                )}
               </div>
 
             </div>
