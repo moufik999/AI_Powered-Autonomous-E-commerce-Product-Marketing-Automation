@@ -241,7 +241,7 @@ export default function SavedPostsView({ userEmail, onNavigateToGenerator }) {
                 </div>
 
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                  <div className="lg:col-span-5 flex flex-col items-center space-y-2.5">
+                  <div className="lg:col-span-4 w-full max-w-[300px] mx-auto lg:mx-0 flex flex-col items-center space-y-2.5">
                     <div className="relative aspect-square w-full rounded-2xl bg-black/30 border border-white/10 overflow-hidden shadow-lg group">
                       {imageUrl && fbUrl ? (
                         <a href={fbUrl} target="_blank" rel="noopener noreferrer" title="Open this post on Facebook" className="block w-full h-full">
@@ -293,7 +293,7 @@ export default function SavedPostsView({ userEmail, onNavigateToGenerator }) {
                     </div>
                   </div>
 
-                  <div className="lg:col-span-7 flex flex-col justify-between space-y-4">
+                  <div className="lg:col-span-8 flex flex-col justify-between space-y-4">
                     <div className="space-y-2">
                       <div className="flex items-center justify-between">
                         <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
