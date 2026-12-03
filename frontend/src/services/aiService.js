@@ -14,7 +14,8 @@ export const aiService = {
     details,
     prompt,
     platform = 'Facebook',
-    tone
+    tone,
+    pageId
   }) => {
     return request('/ai/generate', {
       method: 'POST',
@@ -26,7 +27,8 @@ export const aiService = {
         details,
         prompt: prompt || productName,
         platform,
-        tone
+        tone,
+        ...(pageId ? { pageId } : {})
       })
     });
   },

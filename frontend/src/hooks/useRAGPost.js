@@ -61,14 +61,15 @@ export const useRAGPost = () => {
   };
 
   // Generate marketing post dynamically based on user inputs
-  const generate = async (e) => {
+  // Returns the generated posts array (or [] on failure) so callers can chain publishing
+  const generate = async (e, extra = {}) => {
     if (e && e.preventDefault) e.preventDefault();
     if (!productName.trim() || !category.trim()) {
       setFeedback({
         type: 'error',
         message: 'Product Name and Category are required.'
       });
-      return;
+      return [];
     }
 
     setLoading(true);
@@ -80,27 +81,30 @@ export const useRAGPost = () => {
         category: category.trim(),
         price: price.trim(),
         discount: discount.trim(),
-        details: details.trim()
+        details: details.trim(),
+        ...extra
       });
 
       if (data.success || data.caption || data.posts) {
         const generatedPosts = data.posts || [{ caption: data.caption || data.text, platform: 'Facebook' }];
         setPosts(generatedPosts);
-      } else {
-        setFeedback({ type: 'error', message: data.message || 'Failed to generate post.' });
+        return generatedPosts;
       }
+      setFeedback({ type: 'error', message: data.message || 'Failed to generate post.' });
+      return [];
     } catch (err) {
       setFeedback({
         type: 'error',
         message: err.message || 'Error communicating with backend server.'
       });
+      return [];
     } finally {
       setLoading(false);
     }
   };
 
   // Publish post + Photocard to Facebook Page
-  const publishToFacebook = async (captionText, targetPlatform = 'Facebook', photocardDataUrl = null) => {
+  const publishToFacebook = async (captionText, targetPlatform = 'Facebook', photocardDataUrl = null, pageId = null) => {
     setPublishing(true);
     clearFeedback();
 
@@ -108,7 +112,8 @@ export const useRAGPost = () => {
       const data = await facebookService.publishPost({
         caption: captionText,
         imageUrl: photocardDataUrl || imagePreviewUrl || null,
-        platform: targetPlatform
+        platform: targetPlatform,
+        pageId
       });
 
       if (data.success) {

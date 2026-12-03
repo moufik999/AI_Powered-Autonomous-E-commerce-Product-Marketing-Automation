@@ -11,9 +11,35 @@ const sharpCompositorService = require('../services/sharpCompositorService');
 const cloudinaryService = require('../services/cloudinaryService');
 const Photocard = require('../models/Photocard');
 const Post = require('../models/Post');
+const User = require('../models/User');
 const { asyncHandler } = require('../middleware/errorMiddleware');
 const { successResponse, errorResponse } = require('../utils/apiResponse');
 const logger = require('../utils/logger');
+
+/**
+ * Branding for the card comes from the Facebook Page the user is posting to
+ * (explicit pageId, else their selected Page). Nothing is hardcoded: with no
+ * connected Page the card simply has no brand badge.
+ */
+async function resolvePageBranding(user, pageId) {
+  if (!user?._id) return { pageName: '', logoUrls: [], pageId: '' };
+  try {
+    const doc = await User.findById(user._id).select('facebookPages selectedFacebookPageId').lean();
+    const pages = doc?.facebookPages || [];
+    const targetId = pageId ? String(pageId) : doc?.selectedFacebookPageId;
+    const page = pages.find((p) => p.pageId === targetId);
+    if (!page) return { pageName: '', logoUrls: [], pageId: '' };
+    return {
+      pageId: page.pageId,
+      pageName: page.name || '',
+      // Stored picture first; Graph's public page picture as a fresh fallback (stored CDN URLs expire)
+      logoUrls: [page.picture, `https://graph.facebook.com/${encodeURIComponent(page.pageId)}/picture?type=large`].filter(Boolean)
+    };
+  } catch (err) {
+    logger.debug(`[Photocard] Page branding lookup skipped: ${err.message}`);
+    return { pageName: '', logoUrls: [], pageId: '' };
+  }
+}
 
 // Generate Complete AI Photocard
 exports.generatePhotocard = asyncHandler(async (req, res) => {
@@ -26,7 +52,9 @@ exports.generatePhotocard = asyncHandler(async (req, res) => {
     productCutout = null,
     templateId = null,
     forceRegenerateBackground = false,
-    storeName = 'Amar bazar'
+    layoutStyle = 'auto',
+    excludeLayout = null,
+    pageId = null
   } = req.body;
 
   if (!productName || !productName.trim()) {
@@ -67,8 +95,8 @@ exports.generatePhotocard = asyncHandler(async (req, res) => {
   // Calculate Offer Price if price and discount exist
   let calculatedOfferPrice = '';
   if (price && discount) {
-    const numPrice = parseFloat(price.replace(/[^0-9.]/g, ''));
-    const unit = price.replace(/[0-9.,]/g, '').trim() || 'BDT';
+    const numPrice = parseFloat(String(price).replace(/[^0-9.]/g, ''));
+    const unit = String(price).replace(/[0-9.,]/g, '').trim() || 'BDT';
     const percentMatch = discount.match(/([0-9]+)\s*%/);
     if (numPrice && percentMatch) {
       const pct = parseFloat(percentMatch[1]);
@@ -82,8 +110,15 @@ exports.generatePhotocard = asyncHandler(async (req, res) => {
     }
   }
 
-  // Step 4: Sharp Image Composition (Combining Background, Cutout, Typography, Badges, CTA)
-  logger.info(`[Photocard Workflow] 4. Compositing layers with Sharp...`);
+  // Step 4: Pick a layout style and the Page branding, then composite with Sharp
+  const resolvedLayout = sharpCompositorService.resolveLayoutStyle({
+    layoutStyle,
+    category: detectedCategory,
+    hasDiscount: Boolean(String(discount).trim()),
+    excludeLayout
+  });
+  const branding = await resolvePageBranding(req.user, pageId);
+  logger.info(`[Photocard Workflow] 4. Compositing "${resolvedLayout}" layout with Sharp...`);
   const composedBuffer = await sharpCompositorService.composite({
     backgroundBuffer: backgroundResult.buffer,
     productCutout,
@@ -97,7 +132,8 @@ exports.generatePhotocard = asyncHandler(async (req, res) => {
       offerPrice: calculatedOfferPrice
     },
     template,
-    storeName
+    layoutStyle: resolvedLayout,
+    branding
   });
 
   // Step 5: Upload Photocard and Background to Cloudinary with unique IDs per generation
@@ -135,7 +171,9 @@ exports.generatePhotocard = asyncHandler(async (req, res) => {
       metadata: {
         analysis,
         backgroundSource: backgroundResult.source,
-        templateUsed: template.templateName
+        templateUsed: template.templateName,
+        layoutStyle: resolvedLayout,
+        brandPageId: branding.pageId
       }
     });
     logger.info(`✓ Photocard record saved to MongoDB: ${photocardRecord._id}`);
@@ -143,7 +181,7 @@ exports.generatePhotocard = asyncHandler(async (req, res) => {
     // Auto-save comprehensive Post record (with duplicate prevention)
     try {
       const resolvedUserEmail = req.user?.email || req.body.userEmail || 'anonymous@omnimarket.local';
-      const resolvedCaption = req.body.generatedCaption || req.body.caption || analysis.marketingHeadline || `🔥 Hot Deal on ${productName}! ${discount ? `Limited ${discount} special offer.` : ''} Shop now at Amar bazar.`;
+      const resolvedCaption = req.body.generatedCaption || req.body.caption || analysis.marketingHeadline || `🔥 Hot Deal on ${productName}! ${discount ? `Limited ${discount} special offer.` : ''}${branding.pageName ? ` Shop now at ${branding.pageName}.` : ''}`;
       
       const existingDuplicate = await Post.findOne({ photocardUrl: uploadResult.secureUrl });
       if (!existingDuplicate) {
@@ -165,6 +203,7 @@ exports.generatePhotocard = asyncHandler(async (req, res) => {
           sharesCount: 0,
           metadata: {
             templateId: template.templateId,
+            layoutStyle: resolvedLayout,
             photocardId: photocardRecord?._id
           }
         });
@@ -187,6 +226,14 @@ exports.generatePhotocard = asyncHandler(async (req, res) => {
       category: template.category,
       backgroundStyle: template.backgroundStyle,
       colorScheme: template.colorScheme
+    },
+    layout: {
+      id: resolvedLayout,
+      name: (sharpCompositorService.LAYOUT_STYLES.find((l) => l.id === resolvedLayout) || {}).name || resolvedLayout
+    },
+    branding: {
+      pageId: branding.pageId,
+      pageName: branding.pageName
     },
     analysis: {
       marketingHeadline: analysis.marketingHeadline,
@@ -239,6 +286,12 @@ exports.getTemplates = asyncHandler(async (req, res) => {
       templates
     }
   });
+});
+
+// List the available photocard layout styles
+exports.getLayouts = asyncHandler(async (req, res) => {
+  const layouts = sharpCompositorService.LAYOUT_STYLES.map(({ id, name, description }) => ({ id, name, description }));
+  return successResponse(res, { statusCode: 200, layouts, data: { layouts } });
 });
 
 // Get Photocard Generation History

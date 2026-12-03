@@ -68,6 +68,12 @@ export const DEFAULT_MENU_ITEMS = [
     icon: '🎨'
   },
   {
+    id: 'scheduled',
+    label: 'Scheduled Posts',
+    path: '/scheduled',
+    icon: '🗓️'
+  },
+  {
     id: 'history',
     label: 'All Posts',
     path: '/history',

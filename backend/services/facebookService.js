@@ -246,6 +246,61 @@ class FacebookService {
   }
 
   /**
+   * Hand a post to Facebook's own scheduler (published=false + scheduled_publish_time).
+   * Facebook publishes it at that time even if our backend is asleep (Vercel).
+   * Only http(s) image URLs or text posts; Facebook accepts 10 minutes to 30 days ahead.
+   * @returns {Promise<{objectId: string, postId: string}>}
+   */
+  async schedulePostOnFacebook({ caption, imageUrl = null, pageId, pageAccessToken, scheduledAt }) {
+    const when = Math.floor(new Date(scheduledAt).getTime() / 1000);
+    const proof = getPageService().appSecretProof(pageAccessToken);
+    const isRemoteImage = typeof imageUrl === 'string' && /^https?:\/\//i.test(imageUrl.trim());
+    const endpoint = isRemoteImage ? facebookConfig.getPhotosUrl(pageId) : facebookConfig.getFeedUrl(pageId);
+    const body = {
+      published: false,
+      scheduled_publish_time: when,
+      access_token: pageAccessToken,
+      ...(proof ? { appsecret_proof: proof } : {}),
+      ...(isRemoteImage
+        ? { url: imageUrl.trim(), caption: caption.trim(), unpublished_content_type: 'SCHEDULED' }
+        : { message: caption.trim() })
+    };
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.error) {
+      const err = new Error(logger.mask(data.error?.message || `Facebook scheduling failed (Status ${res.status})`));
+      err.fbError = data.error;
+      err.statusCode = res.status;
+      throw err;
+    }
+    return { objectId: String(data.id || ''), postId: String(data.post_id || data.id || '') };
+  }
+
+  /**
+   * Delete a Facebook object (used to cancel a natively scheduled post).
+   */
+  async deleteFacebookObject(objectId, pageAccessToken) {
+    if (!objectId) return false;
+    const proof = getPageService().appSecretProof(pageAccessToken);
+    const url = `${facebookConfig.getBaseUrl()}/${facebookConfig.getGraphApiVersion()}/${encodeURIComponent(objectId)}`;
+    const params = new URLSearchParams({ access_token: pageAccessToken, ...(proof ? { appsecret_proof: proof } : {}) });
+    const res = await fetch(`${url}?${params.toString()}`, { method: 'DELETE' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.error) {
+      const err = new Error(logger.mask(data.error?.message || `Facebook delete failed (Status ${res.status})`));
+      err.fbError = data.error;
+      err.statusCode = res.status;
+      throw err;
+    }
+    return true;
+  }
+
+  /**
    * Send an automated Messenger reply to a user PSID
    * @param {Object} params
    * @param {string} params.recipientId - Recipient Page-Scoped ID (PSID)

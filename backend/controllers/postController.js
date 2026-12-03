@@ -296,3 +296,58 @@ exports.syncInsights = asyncHandler(async (req, res) => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// Scheduled posts
+// ---------------------------------------------------------------------------
+const scheduledPostService = require('../services/scheduledPostService');
+
+const sendScheduleError = (res, err) =>
+  errorResponse(res, {
+    statusCode: err.statusCode && err.statusCode < 600 ? err.statusCode : 500,
+    message: err.message || 'Scheduling failed.',
+    code: err.code || 'SCHEDULE_ERROR'
+  });
+
+exports.schedulePost = asyncHandler(async (req, res) => {
+  try {
+    const post = await scheduledPostService.schedule(req.user, req.body || {});
+    return successResponse(res, {
+      statusCode: 201,
+      message: `Post scheduled for ${post.facebookPageName || 'your Page'}.`,
+      post,
+      data: { post }
+    });
+  } catch (err) {
+    return sendScheduleError(res, err);
+  }
+});
+
+exports.listScheduled = asyncHandler(async (req, res) => {
+  // Catch-up: publish anything of this user's that is already due (covers hosts without a per-minute cron)
+  try {
+    await scheduledPostService.processDuePosts({ userId: req.user._id, limit: 5 });
+  } catch (err) {
+    logger.debug(`[Scheduler] Catch-up run skipped: ${err.message}`);
+  }
+  const posts = await scheduledPostService.list(req.user, { includePast: req.query.includePast !== 'false' });
+  return successResponse(res, { statusCode: 200, count: posts.length, posts, data: { posts } });
+});
+
+exports.updateScheduled = asyncHandler(async (req, res) => {
+  try {
+    const post = await scheduledPostService.update(req.user, req.params.id, req.body || {});
+    return successResponse(res, { statusCode: 200, message: 'Scheduled post updated.', post, data: { post } });
+  } catch (err) {
+    return sendScheduleError(res, err);
+  }
+});
+
+exports.cancelScheduled = asyncHandler(async (req, res) => {
+  try {
+    const post = await scheduledPostService.cancel(req.user, req.params.id);
+    return successResponse(res, { statusCode: 200, message: 'Scheduled post cancelled.', post, data: { post } });
+  } catch (err) {
+    return sendScheduleError(res, err);
+  }
+});
