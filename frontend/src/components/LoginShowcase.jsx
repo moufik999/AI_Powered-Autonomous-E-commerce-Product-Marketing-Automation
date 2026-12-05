@@ -7,6 +7,7 @@
  */
 
 import React, { useEffect, useState } from 'react';
+import pageAvatar from '../assets/sk-moufik-mart-avatar.jpg';
 
 const CAPTION = 'নতুন ঈদ কালেকশন 🌙 Soft cotton kurti, now 30% off. আজই অর্ডার করুন! #EidSale';
 const LOOP_MS = 8000;
@@ -84,9 +85,9 @@ export default function LoginShowcase() {
             </div>
 
             <div className="flex items-center gap-2 px-3.5 py-3 border-b border-slate-100 dark:border-zinc-800 text-xs font-bold">
-              <span className="w-[26px] h-[26px] rounded-full bg-gradient-to-br from-cyan-500 to-indigo-600 text-white grid place-items-center text-[11px]">RF</span>
+              <img src={pageAvatar} alt="SK Moufik Mart" className="w-[26px] h-[26px] rounded-full object-cover" />
               <div>
-                Rina Fashion House
+                SK Moufik Mart
                 <small className="block font-medium text-[10px] text-slate-400">Just now · 🌐</small>
               </div>
             </div>
