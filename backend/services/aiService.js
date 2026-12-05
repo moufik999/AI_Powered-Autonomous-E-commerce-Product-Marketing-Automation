@@ -86,7 +86,10 @@ class AiService {
     return [
       `Regular price: ${formatMoney(pricing.price, language)}`,
       `Offer price: ${formatMoney(pricing.offerPrice, language)}`,
-      `Customer saves: ${formatMoney(pricing.savings, language)} (${pricing.discountPercent}% off)`,
+      pricing.discountType === 'percent'
+        ? `Discount: ${pricing.discountPercent}% off (customer saves ${formatMoney(pricing.savings, language)})`
+        : `Discount: ${formatMoney(pricing.savings, language)} off`,
+      'This is ONE discount. Never present it as two discounts or add a second percentage.',
       'Show both prices clearly. Use these numbers exactly; do not calculate new ones.'
     ].join('\n');
   }
