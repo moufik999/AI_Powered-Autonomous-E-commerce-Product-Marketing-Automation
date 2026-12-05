@@ -48,7 +48,8 @@ const listUsableModels = () => {
         if (!/gemini/i.test(name) || /image|tts|audio|live|embedding|vision|exp|preview|learnlm|thinking/i.test(name)) continue;
         names.push(name);
       }
-      const score = (n) => (/flash/.test(n) ? 100 : 0) - (/lite/.test(n) ? 20 : 0) + parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
+      // Flash first; Lite is the fastest, so it ranks right after the full Flash models
+      const score = (n) => (/flash/.test(n) ? 100 : 0) - (/lite/.test(n) ? 5 : 0) - (/pro/.test(n) ? 50 : 0) + parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
       return names.sort((x, y) => score(y) - score(x));
     })().catch((err) => {
       logger.warn(`Could not list Gemini models: ${err.message}`);
@@ -73,6 +74,22 @@ const describeAiError = (err) => {
 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const isTimeout = (err) => /timed out/i.test(errText(err));
+
+// Thinking models spend many seconds "thinking" before they write. Captions and short JSON do not
+// need that, so ask for the lowest thinking setting the model family supports.
+const noThinkingConfig = new Set(); // models that rejected the setting
+const fastThinking = (model) => {
+  if (noThinkingConfig.has(model) || String(process.env.GEMINI_FAST_THINKING || 'true') === 'false') return null;
+  if (/gemini-(3|4|5)/i.test(model)) return { thinkingLevel: 'MINIMAL' };
+  if (/gemini-2\.5-pro/i.test(model)) return { thinkingBudget: 128 };
+  if (/gemini-2\.5/i.test(model)) return { thinkingBudget: 0 };
+  return null;
+};
+const isConfigRejected = (err) => {
+  const msg = errText(err);
+  return /thinking/i.test(msg) || (/INVALID_ARGUMENT|\b400\b/.test(msg) && !isModelMissing(err));
+};
 
 /**
  * Call Gemini with a timeout.
@@ -85,15 +102,19 @@ const generateText = async ({ contents, config = {}, timeoutMs = 20000, totalMs 
   if (!isAiConfigured()) throw new Error('GEMINI_API_KEY is not set');
   const deadline = Date.now() + totalMs;
 
-  const callOnce = async (model) => {
+  const callOnce = async (model, { withThinking = true } = {}) => {
     const budget = Math.min(timeoutMs, deadline - Date.now());
     if (budget < 1500) throw new Error(`Gemini timed out after ${totalMs}ms`);
+    const thinkingConfig = withThinking ? fastThinking(model) : null;
+    const finalConfig = thinkingConfig ? { ...config, thinkingConfig } : config;
     let timer;
     const timeout = new Promise((_, reject) => {
       timer = setTimeout(() => reject(new Error(`Gemini timed out after ${budget}ms`)), budget);
     });
     try {
-      const response = await Promise.race([genAIClient.models.generateContent({ model, contents, config }), timeout]);
+      const started = Date.now();
+      const response = await Promise.race([genAIClient.models.generateContent({ model, contents, config: finalConfig }), timeout]);
+      logger.debug(`Gemini ${model} answered in ${Date.now() - started}ms`);
       const text = String(response?.text || '').trim();
       if (!text) throw new Error('Gemini returned an empty response');
       return text;
@@ -102,9 +123,23 @@ const generateText = async ({ contents, config = {}, timeoutMs = 20000, totalMs 
     }
   };
 
+  // Retry without the thinking setting if this model does not accept it
+  const callModel = async (model) => {
+    try {
+      return await callOnce(model);
+    } catch (err) {
+      if (fastThinking(model) && isConfigRejected(err)) {
+        noThinkingConfig.add(model);
+        logger.warn(`Gemini ${model} rejected the thinking setting; calling without it.`);
+        return callOnce(model, { withThinking: false });
+      }
+      throw err;
+    }
+  };
+
   let lastErr;
   try {
-    return await callOnce(activeModel);
+    return await callModel(activeModel);
   } catch (err) {
     lastErr = err;
   }
@@ -117,20 +152,21 @@ const generateText = async ({ contents, config = {}, timeoutMs = 20000, totalMs 
       logger.warn(`Gemini model "${failed}" not available; using "${best}". Set GEMINI_MODEL=${best} to skip this lookup.`);
       activeModel = best;
     }
-    return callOnce(activeModel);
+    return callModel(activeModel);
   }
 
-  if (!isBusy(lastErr)) throw lastErr;
+  // A busy, rate-limited or too-slow model: try again, then other models
+  if (!isBusy(lastErr) && !isTimeout(lastErr)) throw lastErr;
 
   const tried = new Set([activeModel]);
   // Same model once more after a short pause (not for quota errors, which will not clear in a second)
-  if (!isQuota(lastErr)) {
+  if (!isQuota(lastErr) && !isTimeout(lastErr)) {
     await sleep(1200);
     try {
-      return await callOnce(activeModel);
+      return await callModel(activeModel);
     } catch (err) {
       lastErr = err;
-      if (!isBusy(err)) throw err;
+      if (!isBusy(err) && !isTimeout(err)) throw err;
     }
   }
 
@@ -138,12 +174,12 @@ const generateText = async ({ contents, config = {}, timeoutMs = 20000, totalMs 
   const others = (await listUsableModels()).filter((m) => !tried.has(m)).slice(0, 2);
   for (const model of others) {
     try {
-      const text = await callOnce(model);
-      logger.warn(`Gemini "${activeModel}" was busy; answered with "${model}".`);
+      const text = await callModel(model);
+      logger.warn(`Gemini "${activeModel}" was busy or slow; answered with "${model}".`);
       return text;
     } catch (err) {
       lastErr = err;
-      if (!isBusy(err) && !isModelMissing(err)) break;
+      if (!isBusy(err) && !isModelMissing(err) && !isTimeout(err)) break;
     }
   }
   throw lastErr;
