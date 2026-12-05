@@ -30,7 +30,8 @@ let activeModel = modelName;
 let modelListPromise = null; // cached list of usable models, looked up once
 
 const errText = (err) => String(err?.message || err || '');
-const isModelMissing = (err) => /not found|404|is not supported|unknown model|invalid model/i.test(errText(err));
+const isModelMissing = (err) =>
+  !/429|RESOURCE_EXHAUSTED|quota/i.test(errText(err)) && /not found|\b404\b|is not supported|unknown model|invalid model|no longer available/i.test(errText(err));
 // Google side overloaded or rate limited: another try, or another model, usually works
 const isBusy = (err) => /503|UNAVAILABLE|overloaded|high demand|try again later|500|INTERNAL|429|RESOURCE_EXHAUSTED|rate limit/i.test(errText(err));
 const isQuota = (err) => /429|RESOURCE_EXHAUSTED|quota|rate limit/i.test(errText(err));
@@ -96,6 +97,32 @@ const backupOrder = (names) => {
   return [...names].sort((x, y) => score(y) - score(x));
 };
 
+// Models to use, in order. GEMINI_MODELS="gemini-3.8-flash,gemini-3.5-flash-lite" uses 3.8 first and
+// moves to the next one when it is slow, busy or out of quota. Without it, GEMINI_MODEL is tried first.
+const preferredModels = () => {
+  const list = String(process.env.GEMINI_MODELS || '').split(',').map((m) => m.trim()).filter(Boolean);
+  if (!list.length) return [activeModel];
+  if (activeModel !== modelName && !list.includes(activeModel)) list.unshift(activeModel);
+  return [...new Set(list)];
+};
+
+// A model that ran out of free quota is skipped until it can work again:
+// a daily limit until Google's reset (midnight Pacific, about 08:00 UTC), otherwise one minute.
+const cooldownUntil = new Map();
+const isCoolingDown = (model) => (cooldownUntil.get(model) || 0) > Date.now();
+const coolDown = (model, err) => {
+  const msg = errText(err);
+  let until = Date.now() + 60 * 1000;
+  if (/per ?day|PerDay|daily/i.test(msg)) {
+    const reset = new Date();
+    reset.setUTCHours(8, 0, 0, 0);
+    if (reset.getTime() <= Date.now()) reset.setUTCDate(reset.getUTCDate() + 1);
+    until = reset.getTime();
+  }
+  cooldownUntil.set(model, until);
+  logger.warn(`Gemini ${model} is out of quota; skipping it until ${new Date(until).toISOString()}.`);
+};
+
 /**
  * Call Gemini and return the text, racing a backup model when the main one is slow.
  * Google's answer time swings from 1s to 50s on the same model, so waiting on one call is not enough:
@@ -158,7 +185,8 @@ const generateText = async ({ contents, config = {}, timeoutMs = 20000, totalMs 
     let lastErr = null;
     let queue = null; // backup models, loaded on first need
     let hedgeTimer = null;
-    const mainModel = activeModel;
+    const preferred = preferredModels();
+    const mainModel = preferred.find((m) => !isCoolingDown(m)) || preferred[0];
 
     const finish = (fn, value) => {
       if (settled) return;
@@ -167,9 +195,15 @@ const generateText = async ({ contents, config = {}, timeoutMs = 20000, totalMs 
       fn(value);
     };
 
+    // Order: GEMINI_MODELS as listed, then every other usable model (Lite first).
+    // Models that just ran out of quota go to the back.
     const nextModel = async () => {
-      if (launched === 0) return mainModel;
-      if (!queue) queue = backupOrder((await listUsableModels()).filter((m) => m !== mainModel));
+      if (launched === 0 && !isCoolingDown(mainModel)) return mainModel;
+      if (!queue) {
+        const rest = backupOrder((await listUsableModels()).filter((m) => !preferred.includes(m)));
+        const all = [...preferred, ...rest].filter((m) => launched > 0 ? m !== mainModel : true);
+        queue = [...all.filter((m) => !isCoolingDown(m)), ...all.filter(isCoolingDown)];
+      }
       return queue.shift() || null;
     };
 
@@ -187,6 +221,7 @@ const generateText = async ({ contents, config = {}, timeoutMs = 20000, totalMs 
         .catch(async (err) => {
           running -= 1;
           lastErr = err;
+          if (isQuota(err)) coolDown(model, err);
           logger.warn(`Gemini ${model} failed after ${Date.now() - started}ms: ${errText(err).slice(0, 160)}`);
           if (model === mainModel && isModelMissing(err)) {
             // Main model is gone: let the next caption skip it
