@@ -47,27 +47,86 @@ const makeCutout = (src) =>
     img.src = src;
   });
 
-// Small segmented control (text only, no icons)
-const Segmented = ({ options, value, onChange, disabled }) => (
-  <div className="flex flex-wrap gap-1.5">
-    {options.map((o) => (
+// Compact dropdown (text only). Shows the chosen value; opens a list below.
+const Dropdown = ({ label, options, value, onChange, disabled }) => {
+  const [open, setOpen] = useState(false);
+  const boxRef = useRef(null);
+  const current = options.find((o) => o.id === value) || options[0];
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = (e) => {
+      if (boxRef.current && !boxRef.current.contains(e.target)) setOpen(false);
+    };
+    const onKey = (e) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  return (
+    <div ref={boxRef} className="relative">
+      <label className="block text-xs font-bold text-gray-700 uppercase tracking-wide mb-1.5 truncate">{label}</label>
       <button
-        key={o.id}
         type="button"
         disabled={disabled}
-        onClick={() => onChange(o.id)}
-        aria-pressed={value === o.id}
-        className={`px-3 py-2 rounded-xl border text-xs font-bold transition disabled:opacity-50 ${
-          value === o.id
-            ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm'
-            : 'bg-white border-gray-300 text-gray-700 hover:border-indigo-400'
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        className={`w-full h-11 pl-3.5 pr-10 rounded-xl border bg-white text-left text-sm font-semibold text-gray-900 transition disabled:opacity-50 relative ${
+          open ? 'border-indigo-500 ring-2 ring-indigo-100' : 'border-gray-300 hover:border-indigo-400'
         }`}
       >
-        {o.label}
+        <span className="block truncate">{current?.label}</span>
+        <svg
+          className={`w-4 h-4 text-gray-500 absolute right-3.5 top-1/2 -translate-y-1/2 transition-transform ${open ? 'rotate-180' : ''}`}
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+        >
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M19 9l-7 7-7-7" />
+        </svg>
       </button>
-    ))}
-  </div>
-);
+      {open && (
+        <ul
+          role="listbox"
+          className="absolute z-30 left-0 right-0 mt-1.5 max-h-72 overflow-auto rounded-xl border border-gray-200 bg-white shadow-xl p-1"
+        >
+          {options.map((o) => {
+            const active = o.id === value;
+            return (
+              <li key={o.id} role="option" aria-selected={active}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChange(o.id);
+                    setOpen(false);
+                  }}
+                  className={`w-full text-left px-3 py-2 rounded-lg text-sm transition ${
+                    active ? 'bg-indigo-50 text-indigo-700 font-bold' : 'text-gray-700 hover:bg-gray-50 font-medium'
+                  }`}
+                >
+                  <span className="flex items-center justify-between gap-2">
+                    <span>{o.label}</span>
+                    {active && (
+                      <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M5 13l4 4L19 7" />
+                      </svg>
+                    )}
+                  </span>
+                  {o.hint && <span className={`block text-[11px] font-normal mt-0.5 ${active ? 'text-indigo-500' : 'text-gray-400'}`}>{o.hint}</span>}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+};
 
 const CATEGORY_SUGGESTIONS = [
   'Gaming',
@@ -707,15 +766,21 @@ const RAGPostGenerator = () => {
           </p>
         </div>
 
-        {/* Row 3b: Caption language and tone */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-bold text-gray-700 uppercase tracking-wide mb-1.5">Caption Language</label>
-            <Segmented options={LANGUAGE_OPTIONS} value={language} onChange={setLanguage} disabled={isBusy} />
-          </div>
-          <div>
-            <label className="block text-xs font-bold text-gray-700 uppercase tracking-wide mb-1.5">Caption Tone</label>
-            <Segmented options={TONE_OPTIONS} value={tone} onChange={setTone} disabled={isBusy} />
+        {/* Row 3b: Caption language, tone and photocard design, as dropdowns in one row */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+          <Dropdown label="Language" options={LANGUAGE_OPTIONS} value={language} onChange={setLanguage} disabled={isBusy} />
+          <Dropdown label="Tone" options={TONE_OPTIONS} value={tone} onChange={setTone} disabled={isBusy} />
+          <div className="col-span-2 sm:col-span-1">
+          <Dropdown
+            label="Photocard Design"
+            options={[
+              { id: 'auto', label: 'Auto (varied)', hint: 'A different design each time' },
+              ...layouts.map((l) => ({ id: l.id, label: l.name, hint: l.description }))
+            ]}
+            value={layoutStyle}
+            onChange={handleLayoutChange}
+            disabled={generatingPhotocard}
+          />
           </div>
         </div>
 
@@ -848,31 +913,6 @@ const RAGPostGenerator = () => {
                 Add photos
               </button>
             )}
-          </div>
-        </div>
-
-        {/* Design layout picker */}
-        <div className="pt-1">
-          <label className="block text-xs font-bold text-gray-700 uppercase tracking-wide mb-1.5">
-            Photocard Design
-          </label>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {[{ id: 'auto', name: 'Auto (varied)', description: 'A different design each time, matched to the category' }, ...layouts].map((l) => (
-              <button
-                key={l.id}
-                type="button"
-                title={l.description}
-                onClick={() => handleLayoutChange(l.id)}
-                disabled={generatingPhotocard}
-                className={`px-3 py-2 rounded-xl border text-xs font-bold text-left transition disabled:opacity-50 ${
-                  layoutStyle === l.id
-                    ? 'bg-indigo-600 border-indigo-600 text-white shadow-md'
-                    : 'bg-white border-gray-300 text-gray-700 hover:border-indigo-400'
-                }`}
-              >
-                {l.name}
-              </button>
-            ))}
           </div>
         </div>
 
